@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Crisis Manager — Dynamic Festival Rescheduler</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #131a2a;
+      --panel-2: #192236;
+      --border: #26324d;
+      --text: #e6ecf8;
+      --muted: #93a4c4;
+      --accent: #4f8cff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --fixed: #8b5cf6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(180deg, #111829, #0b0f19);
+    }
+    header h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 0.88rem; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.1); }
+    .badge.bad { color: var(--bad); border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); }
+    .badge.warn { color: var(--warn); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+    .badge.fixed { color: #c4b5fd; border-color: rgba(139,92,246,0.4); background: rgba(139,92,246,0.12); }
+
+    main { max-width: 1360px; margin: 0 auto; padding: 20px 24px 48px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+    .kpi .sub { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+
+    .controls {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .controls h2 { margin: 0 0 12px; font-size: 1rem; }
+    .control-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .field label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
+    select, input, button {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 0.88rem;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+    button.danger { background: #b91c1c; border-color: #dc2626; }
+    .quick-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .quick-row button { width: auto; padding: 7px 12px; font-size: 0.82rem; }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab {
+      width: auto;
+      padding: 8px 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; background: #101726; }
+    tr:hover td { background: rgba(79,140,255,0.05); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>The Crisis Manager — Live Festival Rescheduler</h1>
+      <p>5,000 Attendees · 50 Volunteers · 10 Venues · 30 Events · ₹5,00,000 Budget (Klymb Team S73KW6)</p>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <span id="invariant-badge" class="badge ok">● 0 Invariant Violations</span>
+      <button class="secondary" style="width:auto;" onclick="downloadJson()">Export JSON</button>
+      <button class="secondary" style="width:auto;" onclick="resetFestival()">Reset Plan</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="kpi">
+        <div class="label">Events Saved / Active</div>
+        <div class="val" id="kpi-events">30 / 30</div>
+        <div class="sub" id="kpi-events-sub">6 COMPLETED (fixed) · 24 SCHEDULED</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Total Spend / Budget</div>
+        <div class="val" id="kpi-spend">₹4,32,000</div>
+        <div class="sub" id="kpi-budget-sub">Remaining: ₹68,000 of ₹5,00,000</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Attendance Saved</div>
+        <div class="val" id="kpi-attendance">13,785</div>
+        <div class="sub">Total expected footfall across active events</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Volunteers Assigned</div>
+        <div class="val" id="kpi-vols">34 / 50</div>
+        <div class="sub" id="kpi-vols-sub">16 unassigned volunteers</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Disruptions Processed</div>
+        <div class="val" id="kpi-step">0</div>
+        <div class="sub" id="kpi-venues-sub">10 / 10 venues open</div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <h2>Inject Live Disruption</h2>
+      <div class="control-grid">
+        <div class="field">
+          <label>Close Venue</label>
+          <select id="venue-select"></select>
+        </div>
+        <div><button class="danger" onclick="triggerVenueClose()">Close Selected Venue</button></div>
+
+        <div class="field">
+          <label>Cancel Speaker / Event</label>
+          <select id="event-select"></select>
+        </div>
+        <div><button class="danger" onclick="triggerSpeakerCancel()">Cancel Speaker</button></div>
+
+        <div class="field">
+          <label>Sponsor Withdrawal (INR)</label>
+          <input id="sponsor-amt" type="number" value="100000" min="5000" step="5000" />
+        </div>
+        <div><button class="danger" onclick="triggerSponsorWithdraw()">Withdraw Funds</button></div>
+      </div>
+
+      <div class="quick-row">
+        <button onclick="simulateTwoVenuesClose()">⚡ Demo: Close 2 Major Venues (V01 + V02)</button>
+        <button class="secondary" onclick="triggerVolunteerDrop(8)">Drop 8 Volunteers</button>
+        <button class="secondary" onclick="simulateFullCrisis()">🔥 Full Compound Crisis (V01+V02 + E13 + ₹1.2L Cut)</button>
+      </div>
+    </section>
+
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('schedule', this)">Schedule (30 Events)</button>
+      <button class="tab" onclick="showTab('changelog', this)">Change Log &amp; Impact</button>
+      <button class="tab" onclick="showTab('resources', this)">Venues &amp; Volunteers</button>
+    </div>
+
+    <section id="tab-schedule" class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>Event</th><th>Slot</th><th>Venue</th><th>Status</th>
+            <th>Priority</th><th>Attendance</th><th>Volunteers</th><th>Total Cost</th>
+          </tr>
+        </thead>
+        <tbody id="schedule-body"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-changelog" class="panel hidden">
+      <table>
+        <thead>
+          <tr>
+            <th>Step</th><th>Disruption</th><th>Event</th><th>Action</th>
+            <th>Explanation</th><th>Budget Δ</th><th>Attendance Δ</th>
+          </tr>
+        </thead>
+        <tbody id="changelog-body"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-resources" class="panel hidden" style="padding:16px;">
+      <h3 style="margin-top:0;">Venues (10)</h3>
+      <table style="margin-bottom:20px;">
+        <thead><tr><th>ID</th><th>Name</th><th>Capacity</th><th>Setup Cost</th><th>Status</th></tr></thead>
+        <tbody id="venues-body"></tbody>
+      </table>
+      <h3>Unassigned Volunteers</h3>
+      <p id="unassigned-vols" class="mono" style="color:var(--muted);"></p>
+    </section>
+  </main>
+
+  <script>
+    const SLOTS = [
+      "S1 (09:00-11:00)",
+      "S2 (11:30-13:30)",
+      "S3 (14:00-16:00)",
+      "S4 (16:30-18:30)",
+      "S5 (19:00-21:00)"
+    ];
+
+    function buildDefaultFestival() {
+      const venues = [
+        { id: "V01", name: "Main Auditorium", capacity: 1200, cost: 12000, open: true },
+        { id: "V02", name: "Open Air Amphitheatre", capacity: 1000, cost: 10000, open: true },
+        { id: "V03", name: "Innovation Hall", capacity: 450, cost: 6000, open: true },
+        { id: "V04", name: "CS Seminar Complex", capacity: 300, cost: 4000, open: true },
+        { id: "V05", name: "Robotics Arena", capacity: 350, cost: 5000, open: true },
+        { id: "V06", name: "Fine Arts Pavilion", capacity: 250, cost: 3000, open: true },
+        { id: "V07", name: "Sports Quad", capacity: 800, cost: 7000, open: true },
+        { id: "V08", name: "Lecture Theatre A", capacity: 200, cost: 2000, open: true },
+        { id: "V09", name: "Lecture Theatre B", capacity: 200, cost: 2000, open: true },
+        { id: "V10", name: "Media & Gaming Lab", capacity: 180, cost: 2500, open: true },
+      ];
+      const skills = ["stage", "av", "tech", "crowd", "logistics"];
+      const volunteers = [];
+      for (let i = 1; i <= 50; i++) {
+        const avail = i % 3 === 0 ? [0, 1, 2, 3] : (i % 3 === 1 ? [1, 2, 3, 4] : [0, 1, 3, 4]);
+        volunteers.push({
+          id: `VOL-${String(i).padStart(2, "0")}`,
+          name: `Volunteer ${String(i).padStart(2, "0")}`,
+          skill: skills[(i - 1) % skills.length],
+          available_slots: avail,
+        });
+      }
+      const rawEvents = [
+        ["E01", "Opening Keynote & Lamp Lighting", 10, 950, 14000, 4, "stage", 0, "COMPLETED"],
+        ["E02", "AI Hackathon Kickoff", 9, 400, 9000, 3, "tech", 0, "COMPLETED"],
+        ["E03", "RoboWars Qualifiers", 8, 320, 11000, 3, "tech", 0, "COMPLETED"],
+        ["E04", "Campus Treasure Hunt", 6, 600, 5000, 3, "crowd", 0, "COMPLETED"],
+        ["E05", "Digital Art Exhibition", 5, 180, 4000, 2, "logistics", 0, "COMPLETED"],
+        ["E06", "Competitive Coding Sprint", 8, 220, 6000, 2, "tech", 0, "COMPLETED"],
+        ["E07", "LLM Systems Workshop", 9, 280, 8000, 2, "tech", 1, "UPCOMING"],
+        ["E08", "Battle of Bands Prelims", 9, 850, 14000, 4, "av", 1, "UPCOMING"],
+        ["E09", "Startup Pitch Finale", 10, 420, 11000, 3, "stage", 1, "UPCOMING"],
+        ["E10", "Drone Racing Heats", 8, 700, 10000, 3, "crowd", 1, "UPCOMING"],
+        ["E11", "Cybersecurity CTF", 8, 170, 6000, 2, "tech", 1, "UPCOMING"],
+        ["E12", "Street Theatre Showcase", 7, 230, 4500, 2, "stage", 1, "UPCOMING"],
+        ["E13", "Industry CTO Fireside", 10, 900, 13000, 3, "av", 2, "UPCOMING"],
+        ["E14", "Autonomous Rover Finals", 9, 340, 11000, 3, "tech", 2, "UPCOMING"],
+        ["E15", "Designathon Critique", 7, 260, 6000, 2, "logistics", 2, "UPCOMING"],
+        ["E16", "Esports Valorant Semis", 8, 175, 7000, 2, "av", 2, "UPCOMING"],
+        ["E17", "Parliamentary Debate", 6, 180, 3500, 2, "stage", 2, "UPCOMING"],
+        ["E18", "3x3 Basketball Cup", 7, 650, 6500, 3, "crowd", 2, "UPCOMING"],
+        ["E19", "Product Case Finals", 8, 380, 8500, 2, "logistics", 3, "UPCOMING"],
+        ["E20", "Dance Crew Championship", 9, 950, 15000, 4, "stage", 3, "UPCOMING"],
+        ["E21", "Quantum Computing Talk", 7, 190, 5000, 2, "av", 3, "UPCOMING"],
+        ["E22", "FinTech Quant Challenge", 8, 240, 6500, 2, "tech", 3, "UPCOMING"],
+        ["E23", "Photography Walk & Jury", 5, 160, 3000, 2, "logistics", 3, "UPCOMING"],
+        ["E24", "Acoustic Unplugged Jam", 6, 400, 5500, 2, "av", 3, "UPCOMING"],
+        ["E25", "Pro-Nite Headliner Concert", 10, 1150, 24000, 5, "crowd", 4, "UPCOMING"],
+        ["E26", "Hackathon Grand Demo Day", 10, 430, 10000, 3, "tech", 4, "UPCOMING"],
+        ["E27", "Fashion & Cosplay Gala", 8, 820, 13000, 4, "stage", 4, "UPCOMING"],
+        ["E28", "Stand-Up Comedy Night", 9, 750, 12000, 3, "av", 4, "UPCOMING"],
+        ["E29", "Closing Awards Ceremony", 9, 320, 7000, 2, "stage", 4, "UPCOMING"],
+        ["E30", "Midnight Stargazing & Lo-Fi", 5, 170, 3500, 2, "logistics", 4, "UPCOMING"],
+      ].map(r => ({
+        id: r[0], title: r[1], priority: r[2], expected_attendance: r[3],
+        cost: r[4], required_volunteers: r[5], required_skill: r[6],
+        preferred_slot: r[7], status: r[8], slot: null, venue_id: null, volunteer_ids: []
+      }));
+      return { budget_total: 500000, venues, volunteers, events: rawEvents, step: 0, change_log: [] };
+    }
+
+    let state;
+
+    function findVolunteers(slot, count, skill, busyMap) {
+      if (!busyMap[slot]) busyMap[slot] = new Set();
+      const busy = busyMap[slot];
+      const candidates = state.volunteers
+        .filter(v => v.available_slots.includes(slot) && !busy.has(v.id))
+        .sort((a, b) => ((a.skill === skill ? 0 : 1) - (b.skill === skill ? 0 : 1)) || a.id.localeCompare(b.id));
+      if (candidates.length < count) return null;
+      return candidates.slice(0, count).map(v => v.id);
+    }
+
+    function reoptimize(label, cancelledSet) {
+      const prev = {};
+      state.events.forEach(e => { prev[e.id] = { status: e.status, slot: e.slot, venue_id: e.venue_id }; });
+
+      const usedSlots = new Set();
+      const busyVols = {};
+      let spend = 0;
+      const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
+
+      // 1. Lock COMPLETED events
+      state.events.filter(e => e.status === "COMPLETED").sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
+        if (ev.slot === null) ev.slot = ev.preferred_slot;
+        if (!ev.venue_id) {
+          const fit = state.venues
+            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots.has(`${ev.slot}|${v.id}`))
+            .sort((a,b) => (a.capacity - b.capacity) || (a.cost - b.cost));
+          ev.venue_id = fit[0].id;
+        }
+        usedSlots.add(`${ev.slot}|${ev.venue_id}`);
+        if (!ev.volunteer_ids.length) {
+          ev.volunteer_ids = findVolunteers(ev.slot, ev.required_volunteers, ev.required_skill, busyVols) || [];
+        }
+        if (!busyVols[ev.slot]) busyVols[ev.slot] = new Set();
+        ev.volunteer_ids.forEach(vid => busyVols[ev.slot].add(vid));
+        spend += ev.cost + venueById[ev.venue_id].cost;
+      });
+
+      // 2. Re-pack UPCOMING / SCHEDULED events
+      const upcoming = [];
+      state.events.forEach(ev => {
+        if (ev.status === "COMPLETED") return;
+        if (cancelledSet.has(ev.id) || ev.status === "CANCELLED") {
+          ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+          return;
+        }
+        ev.status = "UPCOMING"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+        upcoming.push(ev);
+      });
+
+      upcoming.sort((a, b) => (b.priority - a.priority) || ((b.expected_attendance / Math.max(1, b.cost)) - (a.expected_attendance / Math.max(1, a.cost))) || a.id.localeCompare(b.id));
+      const openVenues = state.venues.filter(v => v.open);
+
+      for (const ev of upcoming) {
+        const slotOrder = [0,1,2,3,4].sort((a,b) => (Math.abs(a - ev.preferred_slot) - Math.abs(b - ev.preferred_slot)) || (a - b));
+        let placed = false;
+        for (const s of slotOrder) {
+          const vols = findVolunteers(s, ev.required_volunteers, ev.required_skill, busyVols);
+          if (!vols) continue;
+          const candidates = openVenues
+            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots.has(`${s}|${v.id}`) && spend + ev.cost + v.cost <= state.budget_total)
+            .sort((a,b) => ((a.capacity - ev.expected_attendance) - (b.capacity - ev.expected_attendance)) || (a.cost - b.cost));
+          if (!candidates.length) continue;
+          const chosen = candidates[0];
+          ev.status = "SCHEDULED"; ev.slot = s; ev.venue_id = chosen.id; ev.volunteer_ids = vols;
+          usedSlots.add(`${s}|${chosen.id}`);
+          vols.forEach(vid => busyVols[s].add(vid));
+          spend += ev.cost + chosen.cost;
+          placed = true;
+          break;
+        }
+        if (!placed) {
+          ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+        }
+      }
+
+      if (state.step > 0) {
+        state.events.slice().sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
+          const old = prev[ev.id];
+          if (old.status === "COMPLETED") return;
+          if (old.status !== ev.status || old.slot !== ev.slot || old.venue_id !== ev.venue_id) {
+            const oldCost = old.venue_id ? ev.cost + venueById[old.venue_id].cost : 0;
+            const newCost = ev.venue_id ? ev.cost + venueById[ev.venue_id].cost : 0;
+            let action = ev.status;
+            let detail = `Updated -> ${ev.slot !== null ? SLOTS[ev.slot] : "-"} (${ev.venue_id || "-"})`;
+            let attDelta = 0;
+            if (ev.status === "CANCELLED" && old.status !== "CANCELLED") {
+              action = "CANCELLED";
+              detail = `Removed from ${old.slot !== null ? SLOTS[old.slot] : "unassigned"} / ${old.venue_id || "-"} (${label})`;
+              attDelta = -ev.expected_attendance;
+            } else if (ev.status === "SCHEDULED" && old.status === "SCHEDULED") {
+              action = "MOVED";
+              detail = `${SLOTS[old.slot]} (${old.venue_id}) → ${SLOTS[ev.slot]} (${ev.venue_id})`;
+            }
+            state.change_log.unshift({
+              step: state.step, disruption: label, event_id: ev.id,
+              event_title: ev.title, action, detail,
+              budget_delta: newCost - oldCost, attendance_impact: attDelta
+            });
+          }
+        });
+      }
+    }
+
+    function verifyInvariants() {
+      const errs = [];
+      const roomSlots = new Set();
+      const volSlots = new Set();
+      const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
+      const volById = Object.fromEntries(state.volunteers.map(v => [v.id, v]));
+      let spend = 0;
+      for (const ev of state.events) {
+        if (ev.status === "COMPLETED" || ev.status === "SCHEDULED") {
+          const v = venueById[ev.venue_id];
+          if (!v || (ev.status === "SCHEDULED" && !v.open)) errs.push(`${ev.id} in closed venue`);
+          if (v && v.capacity < ev.expected_attendance) errs.push(`${ev.id} over capacity`);
+          if (roomSlots.has(`${ev.slot}|${ev.venue_id}`)) errs.push(`Double-booked ${ev.venue_id}`);
+          roomSlots.add(`${ev.slot}|${ev.venue_id}`);
+          if (ev.volunteer_ids.length < ev.required_volunteers) errs.push(`${ev.id} understaffed`);
+          for (const vid of ev.volunteer_ids) {
+            if (!volById[vid] || !volById[vid].available_slots.includes(ev.slot)) errs.push(`${ev.id} invalid volunteer ${vid}`);
+            if (volSlots.has(`${ev.slot}|${vid}`)) errs.push(`Double-booked volunteer ${vid}`);
+            volSlots.add(`${ev.slot}|${vid}`);
+          }
+          spend += ev.cost + v.cost;
+        }
+      }
+      if (spend > state.budget_total) errs.push(`Budget exceeded: ${spend} > ${state.budget_total}`);
+      return errs;
+    }
+
+    function render() {
+      const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
+      const active = state.events.filter(e => e.status === "COMPLETED" || e.status === "SCHEDULED");
+      const completedCount = active.filter(e => e.status === "COMPLETED").length;
+      const scheduledCount = active.filter(e => e.status === "SCHEDULED").length;
+      const spend = active.reduce((s, e) => s + e.cost + venueById[e.venue_id].cost, 0);
+      const attendance = active.reduce((s, e) => s + e.expected_attendance, 0);
+      const assigned = new Set(active.flatMap(e => e.volunteer_ids));
+      const unassigned = state.volunteers.filter(v => !assigned.has(v.id));
+      const inv = verifyInvariants();
+
+      document.getElementById("kpi-events").textContent = `${active.length} / ${state.events.length}`;
+      document.getElementById("kpi-events-sub").textContent = `${completedCount} COMPLETED (fixed) · ${scheduledCount} SCHEDULED · ${state.events.length - active.length} CANCELLED`;
+      document.getElementById("kpi-spend").textContent = `₹${spend.toLocaleString("en-IN")}`;
+      document.getElementById("kpi-budget-sub").textContent = `Remaining: ₹${(state.budget_total - spend).toLocaleString("en-IN")} of ₹${state.budget_total.toLocaleString("en-IN")}`;
+      document.getElementById("kpi-attendance").textContent = attendance.toLocaleString("en-IN");
+      document.getElementById("kpi-vols").textContent = `${assigned.size} / ${state.volunteers.length}`;
+      document.getElementById("kpi-vols-sub").textContent = `${unassigned.length} unassigned volunteers`;
+      document.getElementById("kpi-step").textContent = state.step;
+      document.getElementById("kpi-venues-sub").textContent = `${state.venues.filter(v => v.open).length} / ${state.venues.length} venues open`;
+
+      const badge = document.getElementById("invariant-badge");
+      badge.className = `badge ${inv.length ? "bad" : "ok"}`;
+      badge.textContent = inv.length ? `✖ ${inv.length} Violations` : "● 0 Invariant Violations";
+
+      // Dropdowns
+      document.getElementById("venue-select").innerHTML = state.venues
+        .filter(v => v.open)
+        .map(v => `<option value="${v.id}">${v.id} — ${v.name} (Cap ${v.capacity})</option>`).join("");
+      document.getElementById("event-select").innerHTML = state.events
+        .filter(e => e.status === "SCHEDULED")
+        .map(e => `<option value="${e.id}">${e.id} — ${e.title}</option>`).join("");
+
+      // Schedule table
+      const sorted = state.events.slice().sort((a,b) => ((a.slot ?? 99) - (b.slot ?? 99)) || a.id.localeCompare(b.id));
+      document.getElementById("schedule-body").innerHTML = sorted.map(e => {
+        const cls = e.status === "COMPLETED" ? "fixed" : (e.status === "SCHEDULED" ? "ok" : "bad");
+        const v = e.venue_id ? venueById[e.venue_id] : null;
+        const cost = v ? `₹${(e.cost + v.cost).toLocaleString("en-IN")}` : "—";
+        return `<tr>
+          <td class="mono">${e.id}</td>
+          <td>${e.title}</td>
+          <td>${e.slot !== null ? SLOTS[e.slot] : "—"}</td>
+          <td>${v ? `${v.id} (${v.name})` : "—"}</td>
+          <td><span class="badge ${cls}">${e.status}</span></td>
+          <td>P${e.priority}</td>
+          <td>${e.expected_attendance}</td>
+          <td class="mono">${e.volunteer_ids.length ? e.volunteer_ids.join(", ") : "—"}</td>
+          <td>${cost}</td>
+        </tr>`;
+      }).join("");
+
+      // Change log
+      document.getElementById("changelog-body").innerHTML = state.change_log.length
+        ? state.change_log.map(c => `<tr>
+            <td>#${c.step}</td>
+            <td class="mono">${c.disruption}</td>
+            <td>${c.event_id} — ${c.event_title}</td>
+            <td><span class="badge ${c.action === "CANCELLED" ? "bad" : "warn"}">${c.action}</span></td>
+            <td>${c.detail}</td>
+            <td>${c.budget_delta >= 0 ? "+" : ""}₹${c.budget_delta.toLocaleString("en-IN")}</td>
+            <td>${c.attendance_impact}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="7" style="color:var(--muted);">No disruptions injected yet. Use the controls above to close venues, cancel speakers, or withdraw sponsor funds.</td></tr>`;
+
+      // Resources
+      document.getElementById("venues-body").innerHTML = state.venues.map(v => `<tr>
+        <td class="mono">${v.id}</td><td>${v.name}</td><td>${v.capacity}</td>
+        <td>₹${v.cost.toLocaleString("en-IN")}</td>
+        <td><span class="badge ${v.open ? "ok" : "bad"}">${v.open ? "OPEN" : "CLOSED"}</span></td>
+      </tr>`).join("");
+      document.getElementById("unassigned-vols").textContent = unassigned.length
+        ? unassigned.map(v => `${v.id} (${v.skill})`).join(", ")
+        : "All volunteers assigned.";
+    }
+
+    function triggerVenueClose(vid) {
+      const target = vid || document.getElementById("venue-select").value;
+      const v = state.venues.find(x => x.id === target);
+      if (!v || !v.open) return;
+      state.step += 1;
+      v.open = false;
+      reoptimize(`VENUE_CLOSE:${target}`, new Set());
+      render();
+    }
+
+    function triggerSpeakerCancel(eid) {
+      const target = eid || document.getElementById("event-select").value;
+      const ev = state.events.find(x => x.id === target);
+      if (!ev || ev.status === "COMPLETED") return;
+      state.step += 1;
+      reoptimize(`SPEAKER_CANCEL:${target}`, new Set([target]));
+      render();
+    }
+
+    function triggerSponsorWithdraw(amt) {
+      const amount = amt || parseInt(document.getElementById("sponsor-amt").value || "0", 10);
+      if (amount <= 0) return;
+      state.step += 1;
+      state.budget_total = Math.max(0, state.budget_total - amount);
+      reoptimize(`SPONSOR_WITHDRAW:₹${amount.toLocaleString("en-IN")}`, new Set());
+      render();
+    }
+
+    function triggerVolunteerDrop(n) {
+      state.step += 1;
+      state.volunteers = state.volunteers.slice(0, Math.max(0, state.volunteers.length - n));
+      reoptimize(`VOLUNTEER_DROP:${n}`, new Set());
+      render();
+    }
+
+    function simulateTwoVenuesClose() {
+      resetFestival();
+      triggerVenueClose("V01");
+      triggerVenueClose("V02");
+    }
+
+    function simulateFullCrisis() {
+      resetFestival();
+      triggerVenueClose("V01");
+      triggerVenueClose("V02");
+      triggerSpeakerCancel("E13");
+      triggerSponsorWithdraw(120000);
+    }
+
+    function showTab(name, btn) {
+      ["schedule", "changelog", "resources"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== name));
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function downloadJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `crisis-manager-step-${state.step}.json`;
+      a.click();
+    }
+
+    function resetFestival() {
+      state = buildDefaultFestival();
+      reoptimize("INITIAL_PLAN", new Set());
+      render();
+    }
+
+    resetFestival();
+  </script>
+</body>
+</html>

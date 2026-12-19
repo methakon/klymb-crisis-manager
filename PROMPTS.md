@@ -1,0 +1,18 @@
+# AI Prompt & Engineering Log (`PROMPTS.md`)
+
+**Hackathon:** Klymb Vibe Code Hackathon — Problem 3: *The Crisis Manager*  
+**Team:** `S73KW6`
+
+## 1. Problem Decomposition Prompt
+> "Design a deterministic constraint-satisfaction & disruption-repair engine for a 5,000-attendee college festival (50 volunteers, 10 venues, 30 events, ₹5,00,000 budget). It must lock `COMPLETED` events, process sequential disruptions (`VENUE_CLOSE`, `SPEAKER_CANCEL`, `SPONSOR_WITHDRAW`, `VOLUNTEER_DROP`), re-pack upcoming events by priority and attendance-per-rupee, and verify 0 invariant violations after every step."
+
+## 2. Iterative Calibration & Verification Prompts
+- **Budget Calibration:** Initial per-event + per-venue costs exceeded ₹5L when packing all 30 events (only 13/30 fit). Tuned venue setup costs (`₹2,000–₹12,000`) and event production costs (`₹3,000–₹24,000`) so all 30 events fit cleanly at `₹4,32,000` (`₹68,000` reserve) initially, leaving realistic slack before disruptions hit.
+- **Disruption Test Cases (`tests/test_crisis_manager.py`):**
+  1. Initial feasible plan (`30/30` active, `0` invariant violations).
+  2. Compound closure of 2 major venues (`V01` + `V02`), verifying `COMPLETED` events remain fixed and zero upcoming events land in closed venues.
+  3. `SPEAKER_CANCEL` + `₹2,50,000` `SPONSOR_WITHDRAW`, verifying graceful priority-based trimming within the reduced budget.
+  4. Guard against cancelling already `COMPLETED` events (`ValueError`).
+
+## 3. Live Interactive UI Prompt
+> "Build a self-contained static web simulator (`web/index.html`) running the exact same deterministic solver in the browser with live KPI cards, 0-violation invariant badge, one-click 'Close 2 Major Venues' and 'Full Compound Crisis' demos, Schedule table, Change Log & Impact diff view, and JSON export."
