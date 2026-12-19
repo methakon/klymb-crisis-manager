@@ -3,370 +3,448 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Crisis Manager — Dynamic Festival Rescheduler</title>
+  <title>The Crisis Manager — Festival Operations Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b0f19;
-      --panel: #131a2a;
-      --panel-2: #192236;
-      --border: #26324d;
-      --text: #e6ecf8;
-      --muted: #93a4c4;
-      --accent: #4f8cff;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --bad: #ef4444;
-      --fixed: #8b5cf6;
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --ok: #16a34a;
+      --ok-soft: #f0fdf4;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --bad: #dc2626;
+      --bad-soft: #fef2f2;
+      --fixed: #7c3aed;
+      --fixed-soft: #f5f3ff;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
     }
-    header {
-      padding: 18px 24px;
-      border-bottom: 1px solid var(--border);
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.78rem; }
+
+    /* Top Command Bar */
+    .topbar {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px 24px;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      background: linear-gradient(180deg, #111829, #0b0f19);
+      border-bottom: 1px solid #1e293b;
     }
-    header h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }
-    header p { margin: 4px 0 0; color: var(--muted); font-size: 0.88rem; }
-    .badge {
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+    .brand p { margin: 2px 0 0; font-size: 0.8rem; color: #94a3b8; }
+    .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 9px;
+      gap: 5px;
+      padding: 4px 10px;
       border-radius: 999px;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 600;
-      border: 1px solid var(--border);
-      background: var(--panel);
+      border: 1px solid transparent;
+      white-space: nowrap;
     }
-    .badge.ok { color: var(--ok); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.1); }
-    .badge.bad { color: var(--bad); border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); }
-    .badge.warn { color: var(--warn); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
-    .badge.fixed { color: #c4b5fd; border-color: rgba(139,92,246,0.4); background: rgba(139,92,246,0.12); }
+    .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: #bbf7d0; }
+    .pill.bad { color: var(--bad); background: var(--bad-soft); border-color: #fecaca; }
+    .pill.warn { color: var(--warn); background: var(--warn-soft); border-color: #fde68a; }
+    .pill.fixed { color: var(--fixed); background: var(--fixed-soft); border-color: #ddd6fe; }
+    .pill.dark-ok { color: #4ade80; background: rgba(34,197,94,0.14); border-color: rgba(74,222,128,0.35); }
+    .pill.dark-bad { color: #f87171; background: rgba(239,68,68,0.15); border-color: rgba(248,113,113,0.4); }
 
-    main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 48px; }
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
+    button {
+      cursor: pointer;
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 0.82rem;
+      padding: 8px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary);
+      color: #fff;
+      transition: all 0.15s ease;
     }
-    .kpi {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
-    }
-    .kpi .label { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .val { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
-    .kpi .sub { color: var(--muted); font-size: 0.77rem; margin-top: 2px; }
+    button:hover { filter: brightness(0.95); }
+    button.ghost { background: #1e293b; border-color: #334155; color: #e2e8f0; }
+    button.secondary { background: var(--surface); border-color: var(--border); color: var(--text); }
+    button.secondary:hover { background: var(--surface-2); }
+    button.danger { background: var(--bad); border-color: var(--bad); color: #fff; width: 100%; }
 
-    .retention-banner {
-      background: rgba(79,140,255,0.08);
-      border: 1px solid rgba(79,140,255,0.35);
-      border-radius: 10px;
-      padding: 11px 16px;
-      margin-bottom: 16px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-      align-items: center;
-      font-size: 0.86rem;
-    }
-
-    .controls {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 18px;
-    }
-    .controls h2 { margin: 0 0 12px; font-size: 1rem; }
-    .mode-bar {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-      padding-bottom: 12px;
+    /* Mode Selector Strip */
+    .mode-strip {
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 3px;
     }
     .mode-btn {
-      width: auto;
-      padding: 7px 13px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
+      background: transparent;
+      border: none;
       color: var(--muted);
-      font-size: 0.82rem;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 0.8rem;
     }
-    .mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .nl-bar {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 14px;
-      flex-wrap: wrap;
+    .mode-btn.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: var(--shadow);
     }
-    .nl-bar input { flex: 1; min-width: 260px; }
-    .nl-bar button { width: auto; padding: 8px 16px; }
 
-    .control-grid {
+    /* Main 2-column Console */
+    .layout {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 18px 24px 48px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      align-items: end;
+      grid-template-columns: 350px 1fr;
+      gap: 18px;
+      align-items: start;
     }
-    .field label { display: block; font-size: 0.76rem; color: var(--muted); margin-bottom: 5px; }
-    select, input, textarea, button {
+    @media (max-width: 1024px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      font-size: 0.88rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface-2);
+    }
+    .card-body { padding: 14px 16px; }
+
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 0.74rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+    select, input, textarea {
       width: 100%;
       padding: 8px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
-      background: var(--panel-2);
+      background: var(--surface);
       color: var(--text);
-      font-size: 0.86rem;
+      font-family: inherit;
+      font-size: 0.84rem;
     }
-    button {
-      cursor: pointer;
-      font-weight: 600;
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-      transition: opacity 0.15s;
-    }
-    button:hover { opacity: 0.9; }
-    button.secondary { background: var(--panel-2); border-color: var(--border); color: var(--text); }
-    button.danger { background: #b91c1c; border-color: #dc2626; }
-    .quick-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-    }
-    .quick-row button { width: auto; padding: 7px 12px; font-size: 0.82rem; }
+    select:focus, input:focus, textarea:focus { outline: 2px solid rgba(37,99,235,0.25); border-color: var(--primary); }
 
-    .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .quick-pills { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+    .quick-pills button { width: 100%; text-align: left; }
+
+    /* Right Workspace */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--primary);
+      border-radius: 10px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .kpi.ok { border-top-color: var(--ok); }
+    .kpi.warn { border-top-color: var(--warn); }
+    .kpi.fixed { border-top-color: var(--fixed); }
+    .kpi .label { font-size: 0.72rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.38rem; font-weight: 700; margin-top: 3px; color: var(--text); }
+    .kpi .sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+
+    .progress-wrap { background: var(--bg); height: 7px; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .progress-bar { height: 100%; background: var(--primary); border-radius: 999px; transition: width 0.25s ease; }
+
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
     .tab {
-      width: auto;
-      padding: 8px 14px;
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
       color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 0.82rem;
     }
-    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
-    .panel {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      overflow-x: auto;
-      margin-bottom: 18px;
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
     th, td { padding: 9px 11px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
-    th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; background: #101726; }
-    tr:hover td { background: rgba(79,140,255,0.05); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
-    .hidden { display: none; }
+    th { background: var(--surface-2); color: var(--muted); font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+    tr:hover td { background: #f8fafc; }
+
     .cell-card {
       padding: 6px 8px;
-      border-radius: 6px;
-      background: var(--panel-2);
+      border-radius: 7px;
+      background: var(--surface-2);
       border: 1px solid var(--border);
-      font-size: 0.76rem;
+      font-size: 0.74rem;
     }
-    .cell-card.moved { border-color: rgba(245,158,11,0.6); background: rgba(245,158,11,0.1); }
-    .cell-card.fixed { border-color: rgba(139,92,246,0.5); background: rgba(139,92,246,0.1); }
-    .closed-col { opacity: 0.45; background: rgba(239,68,68,0.06); }
-    .nl-status { font-size: 0.8rem; color: var(--warn); margin-bottom: 10px; }
+    .cell-card.fixed { background: var(--fixed-soft); border-color: #ddd6fe; }
+    .cell-card.moved { background: var(--warn-soft); border-color: #fde68a; }
+    .closed-col { background: #fef2f2 !important; color: #991b1b; opacity: 0.75; }
+    .hidden { display: none; }
+    .nl-msg { font-size: 0.78rem; color: var(--warn); margin-top: 6px; font-weight: 500; }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>The Crisis Manager — Live Festival Rescheduler</h1>
-      <p>5,000 Attendees · 50 Volunteers · 10 Venues · 30 Events · ₹5,00,000 Budget (Klymb Team S73KW6)</p>
+  <header class="topbar">
+    <div class="brand">
+      <h1>The Crisis Manager <span class="pill dark-ok" style="font-size:0.7rem;">v1.0.2</span></h1>
+      <p>Dynamic College Festival Rescheduler · 5,000 Attendees · 50 Volunteers · 10 Venues · 30 Events · ₹5,00,000</p>
     </div>
-    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-      <span id="invariant-badge" class="badge ok">● 0 Invariant Violations</span>
-      <button class="secondary" style="width:auto;" onclick="toggleCustomModal()">Load Custom JSON</button>
-      <button class="secondary" style="width:auto;" onclick="downloadJson()">Export JSON</button>
-      <button class="secondary" style="width:auto;" onclick="resetFestival()">Reset Plan</button>
+    <div class="top-actions">
+      <span id="invariant-badge" class="pill dark-ok">● 0 Invariant Violations</span>
+      <button class="ghost" onclick="toggleCustomModal()">Load JSON</button>
+      <button class="ghost" onclick="downloadJson()">Export JSON</button>
+      <button class="ghost" onclick="resetFestival()">Reset</button>
     </div>
   </header>
 
-  <main>
-    <section class="kpis">
-      <div class="kpi">
-        <div class="label">Events Saved / Active</div>
-        <div class="val" id="kpi-events">30 / 30</div>
-        <div class="sub" id="kpi-events-sub">6 COMPLETED · 24 SCHEDULED</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Total Spend / Budget</div>
-        <div class="val" id="kpi-spend">₹4,32,000</div>
-        <div class="sub" id="kpi-budget-sub">Remaining: ₹68,000 of ₹5,00,000</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Attendance Retained</div>
-        <div class="val" id="kpi-attendance">13,785</div>
-        <div class="sub" id="kpi-attendance-sub">100.0% of baseline capacity</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Volunteers Assigned</div>
-        <div class="val" id="kpi-vols">49 / 50</div>
-        <div class="sub" id="kpi-vols-sub">1 unassigned · 1 skill mismatch</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Disruptions Processed</div>
-        <div class="val" id="kpi-step">0</div>
-        <div class="sub" id="kpi-venues-sub">10 / 10 venues open</div>
-      </div>
-    </section>
-
-    <div id="retention-banner" class="retention-banner hidden"></div>
-
-    <section id="custom-json-box" class="controls hidden">
-      <h2>Load Custom Festival JSON (or Paste Edited State)</h2>
-      <textarea id="custom-json-input" rows="6" class="mono" placeholder='{"budget_total": 500000, "venues": [...], "volunteers": [...], "events": [...]}'></textarea>
-      <div class="quick-row">
-        <button onclick="loadCustomJson()">Apply Custom Dataset</button>
-        <button class="secondary" onclick="fillSampleJson()">Fill Current State JSON</button>
-        <button class="secondary" onclick="toggleCustomModal()">Close</button>
-      </div>
-    </section>
-
-    <section class="controls">
-      <div class="mode-bar">
-        <span style="font-size:0.82rem; color:var(--muted); font-weight:600;">Recovery Policy Tier:</span>
-        <button class="mode-btn" id="mode-hard_cap" onclick="setMode('hard_cap')">Tier 0: Cancel-Only (Hard Cap)</button>
-        <button class="mode-btn active" id="mode-strict_capped" onclick="setMode('strict_capped')">Tier 1: Strict Capped-Entry (Default, min 35%)</button>
-        <button class="mode-btn" id="mode-recovery_tent" onclick="setMode('recovery_tent')">Tier 2: Overflow Tent V11 (1,200 cap @ ₹15k/slot)</button>
-      </div>
-
-      <h2>Inject Live Disruption (Natural Language or Structured)</h2>
-      <div class="nl-bar">
-        <input id="nl-input" type="text" placeholder='Try: "Main Auditorium and V02 closed, E13 speaker cancelled, sponsor cut 1.2L, drop 5 volunteers"' />
-        <button onclick="triggerNaturalLanguage()">Apply Crisis Prompt</button>
-      </div>
-      <div id="nl-status" class="nl-status hidden"></div>
-
-      <div class="control-grid">
-        <div class="field">
-          <label>Close Venue</label>
-          <select id="venue-select"></select>
-        </div>
-        <div><button class="danger" onclick="triggerVenueClose()">Close Selected Venue</button></div>
-
-        <div class="field">
-          <label>Cancel Speaker / Event</label>
-          <select id="event-select"></select>
-        </div>
-        <div><button class="danger" onclick="triggerSpeakerCancel()">Cancel Speaker</button></div>
-
-        <div class="field">
-          <label>Sponsor Withdrawal (INR)</label>
-          <input id="sponsor-amt" type="number" value="100000" min="5000" step="5000" />
-        </div>
-        <div><button class="danger" onclick="triggerSponsorWithdraw()">Withdraw Funds</button></div>
-      </div>
-
-      <div class="quick-row">
-        <button onclick="simulateTwoVenuesClose()">⚡ Demo: Close 2 Major Venues (V01 + V02)</button>
-        <button class="secondary" onclick="triggerVolunteerDrop(8)">Drop 8 Volunteers</button>
-        <button class="secondary" onclick="simulateFullCrisis()">🔥 Full Compound Crisis (V01+V02 + E13 + ₹1.2L Cut)</button>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div style="padding:12px 14px; border-bottom:1px solid var(--border); font-weight:600; font-size:0.9rem;">
-        Live 3-Tier Benchmark Comparison (Current Disruption Sequence)
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Recovery Tier</th><th>Events Saved</th><th>≥50% Retained</th><th>Attendance Retained</th>
-            <th>Total Spend</th><th>Remaining Funds</th><th>Skill Mismatches</th><th>Unassigned Vols</th>
-          </tr>
-        </thead>
-        <tbody id="benchmark-body"></tbody>
-      </table>
-    </section>
-
-    <section class="panel">
-      <div style="padding:12px 14px; border-bottom:1px solid var(--border); font-weight:600; font-size:0.9rem;">
-        Tier 2 Overflow Tent Rent Trade-Off (₹25,000 Safety Reserve Cutoff at ₹19,000/slot)
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Tent Rent / Slot</th><th>Events Saved</th><th>Attendance Retained</th>
-            <th>Total Spend</th><th>Remaining Funds</th><th>Fits w/ ₹25k Reserve?</th>
-          </tr>
-        </thead>
-        <tbody id="tent-curve-body"></tbody>
-      </table>
-    </section>
-
-    <div class="tabs">
-      <button class="tab active" onclick="showTab('matrix', this)">Timetable Matrix</button>
-      <button class="tab" onclick="showTab('schedule', this)">Event List (30)</button>
-      <button class="tab" onclick="showTab('changelog', this)">Change Log &amp; Impact</button>
-      <button class="tab" onclick="showTab('resources', this)">Venues &amp; Volunteers</button>
+  <div class="mode-strip">
+    <div class="segmented">
+      <button class="mode-btn" id="mode-hard_cap" onclick="setMode('hard_cap')">Tier 0: Cancel-Only</button>
+      <button class="mode-btn active" id="mode-strict_capped" onclick="setMode('strict_capped')">Tier 1: Strict Capped (Default, 0.35)</button>
+      <button class="mode-btn" id="mode-recovery_tent" onclick="setMode('recovery_tent')">Tier 2: Overflow Tent V11 (1,200 @ ₹15k)</button>
     </div>
+    <div style="font-size:0.78rem; color:var(--muted);">
+      Klymb Vibe Code · Team <strong class="mono">S73KW6</strong> · Best found deterministic solver
+    </div>
+  </div>
 
-    <section id="tab-matrix" class="panel">
-      <table>
-        <thead id="matrix-head"></thead>
-        <tbody id="matrix-body"></tbody>
-      </table>
-    </section>
+  <div class="layout">
+    <!-- Left Sidebar: Crisis Control Deck -->
+    <aside style="display:flex; flex-direction:column; gap:14px;">
+      <div class="card">
+        <div class="card-head">
+          <span>Natural-Language Crisis</span>
+          <span class="mono" style="color:var(--muted);">Step #<span id="kpi-step-inline">0</span></span>
+        </div>
+        <div class="card-body">
+          <div class="field">
+            <textarea id="nl-input" rows="2" placeholder='e.g. "Main Auditorium and V02 closed, E13 speaker cancelled, sponsor cut 1.2L"'></textarea>
+          </div>
+          <button style="width:100%;" onclick="triggerNaturalLanguage()">Apply Crisis Prompt</button>
+          <div id="nl-status" class="nl-msg hidden"></div>
 
-    <section id="tab-schedule" class="panel hidden">
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th><th>Event</th><th>Slot</th><th>Venue</th><th>Status</th>
-            <th>Priority</th><th>Retained / Expected</th><th>Volunteers</th><th>Total Cost</th>
-          </tr>
-        </thead>
-        <tbody id="schedule-body"></tbody>
-      </table>
-    </section>
+          <div class="quick-pills">
+            <button class="secondary" onclick="simulateTwoVenuesClose()">⚡ Demo: Close 2 Venues (V01 + V02)</button>
+            <button class="secondary" onclick="simulateFullCrisis()">🔥 Full Compound Crisis (V01+V02+E13+₹1.2L)</button>
+            <button class="secondary" onclick="triggerVolunteerDrop(8)">👥 Drop 8 Volunteers</button>
+          </div>
+        </div>
+      </div>
 
-    <section id="tab-changelog" class="panel hidden">
-      <table>
-        <thead>
-          <tr>
-            <th>Step</th><th>Disruption</th><th>Event</th><th>Action</th>
-            <th>Explanation</th><th>Budget Δ</th><th>Attendance Δ</th>
-          </tr>
-        </thead>
-        <tbody id="changelog-body"></tbody>
-      </table>
-    </section>
+      <div class="card">
+        <div class="card-head"><span>Structured Disruptions</span></div>
+        <div class="card-body">
+          <div class="field">
+            <label>Close Venue</label>
+            <div style="display:flex; gap:6px;">
+              <select id="venue-select"></select>
+              <button class="danger" style="width:auto;" onclick="triggerVenueClose()">Close</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Cancel Speaker / Event</label>
+            <div style="display:flex; gap:6px;">
+              <select id="event-select"></select>
+              <button class="danger" style="width:auto;" onclick="triggerSpeakerCancel()">Cancel</button>
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Sponsor Withdrawal (INR)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="sponsor-amt" type="number" value="100000" min="5000" step="5000" />
+              <button class="danger" style="width:auto;" onclick="triggerSponsorWithdraw()">Cut</button>
+            </div>
+          </div>
+        </div>
+      </div>
 
-    <section id="tab-resources" class="panel hidden" style="padding:16px;">
-      <h3 style="margin-top:0;">Venues</h3>
-      <table style="margin-bottom:20px;">
-        <thead><tr><th>ID</th><th>Name</th><th>Capacity</th><th>Setup Cost</th><th>Status</th></tr></thead>
-        <tbody id="venues-body"></tbody>
-      </table>
-      <h3>Unassigned Volunteers</h3>
-      <p id="unassigned-vols" class="mono" style="color:var(--muted);"></p>
+      <div id="retention-card" class="card hidden">
+        <div class="card-head"><span>Before vs. After Impact</span></div>
+        <div class="card-body" id="retention-banner" style="font-size:0.82rem;"></div>
+      </div>
+
+      <div id="custom-json-box" class="card hidden">
+        <div class="card-head"><span>Custom Dataset JSON</span></div>
+        <div class="card-body">
+          <textarea id="custom-json-input" rows="5" class="mono" placeholder='{"budget_total": 500000, ...}'></textarea>
+          <div style="display:flex; gap:6px; margin-top:8px;">
+            <button onclick="loadCustomJson()">Apply</button>
+            <button class="secondary" onclick="fillSampleJson()">Fill Sample</button>
+            <button class="secondary" onclick="toggleCustomModal()">Close</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Workspace -->
+    <section>
+      <div class="kpis">
+        <div class="kpi ok">
+          <div class="label">Events Saved</div>
+          <div class="val" id="kpi-events">30 / 30</div>
+          <div class="sub" id="kpi-events-sub">6 COMPLETED · 24 FULL</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Attendance Retained</div>
+          <div class="val" id="kpi-attendance">13,785</div>
+          <div class="sub" id="kpi-attendance-sub">100.0% of baseline</div>
+          <div class="progress-wrap"><div class="progress-bar" id="att-bar" style="width:100%;"></div></div>
+        </div>
+        <div class="kpi warn">
+          <div class="label">Total Spend / Budget</div>
+          <div class="val" id="kpi-spend">₹4,32,000</div>
+          <div class="sub" id="kpi-budget-sub">₹68,000 remaining</div>
+          <div class="progress-wrap"><div class="progress-bar" id="spend-bar" style="width:86%; background:var(--warn);"></div></div>
+        </div>
+        <div class="kpi fixed">
+          <div class="label">Volunteers Assigned</div>
+          <div class="val" id="kpi-vols">50 / 50</div>
+          <div class="sub" id="kpi-vols-sub">0 idle · 1 mismatch</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Venues Open</div>
+          <div class="val" id="kpi-venues">10 / 10</div>
+          <div class="sub" id="kpi-venues-sub">0 disruptions</div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" onclick="showTab('matrix', this)">Timetable Matrix (5×10)</button>
+        <button class="tab" onclick="showTab('benchmark', this)">3-Tier Benchmark &amp; Tent Curve</button>
+        <button class="tab" onclick="showTab('schedule', this)">Event List (30)</button>
+        <button class="tab" onclick="showTab('changelog', this)">Change Log</button>
+        <button class="tab" onclick="showTab('resources', this)">Venues &amp; Volunteers</button>
+      </div>
+
+      <div id="tab-matrix" class="card">
+        <div class="table-wrap">
+          <table>
+            <thead id="matrix-head"></thead>
+            <tbody id="matrix-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-benchmark" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="card">
+          <div class="card-head"><span>3-Tier Recovery Benchmark (Current Disruption Sequence)</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Recovery Tier</th><th>Saved</th><th>≥50% Retained</th><th>Attendance</th>
+                  <th>Spend</th><th>Remaining</th><th>Skill MM</th><th>Idle Vols</th>
+                </tr>
+              </thead>
+              <tbody id="benchmark-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span>Tier 2 Overflow Tent Rent Trade-Off (₹25,000 Safety Reserve)</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rent / Slot</th><th>Saved</th><th>Attendance</th><th>Total Spend</th><th>Remaining</th><th>Reserve Status</th>
+                </tr>
+              </thead>
+              <tbody id="tent-curve-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-schedule" class="card hidden">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Event</th><th>Slot</th><th>Venue</th><th>Status</th>
+                <th>Prio</th><th>Retained / Exp</th><th>Volunteers</th><th>Cost</th>
+              </tr>
+            </thead>
+            <tbody id="schedule-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-changelog" class="card hidden">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th><th>Disruption</th><th>Event</th><th>Action</th>
+                <th>Explanation</th><th>Budget Δ</th><th>Attendance Δ</th>
+              </tr>
+            </thead>
+            <tbody id="changelog-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-resources" class="card hidden">
+        <div class="card-head"><span>Venues &amp; Unassigned Volunteers</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Name</th><th>Capacity</th><th>Setup Cost</th><th>Status</th></tr></thead>
+            <tbody id="venues-body"></tbody>
+          </table>
+        </div>
+        <div class="card-body">
+          <div style="font-weight:600; font-size:0.84rem; margin-bottom:4px;">Unassigned Volunteers</div>
+          <div id="unassigned-vols" class="mono" style="color:var(--muted);"></div>
+        </div>
+      </div>
     </section>
-  </main>
+  </div>
 
   <script>
     const SLOTS = [
@@ -530,7 +608,6 @@
       const eventById = Object.fromEntries(st.events.map(e => [e.id, e]));
       let spend = 0;
 
-      // 1. Lock COMPLETED
       st.events.filter(e => e.status === "COMPLETED").sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
         if (ev.slot === null) ev.slot = ev.preferred_slot;
         if (!ev.venue_id) {
@@ -552,7 +629,6 @@
         spend += ev.cost + venueById[ev.venue_id].cost;
       });
 
-      // 2. Prepare UPCOMING
       const upcoming = [];
       st.events.forEach(ev => {
         if (ev.status === "COMPLETED") return;
@@ -775,9 +851,7 @@
         const tent = sim.venues.find(v => v.id === "V11");
         if (tent) tent.cost = rent;
         reoptimize(sim, "INITIAL_PLAN", new Set());
-        state.disruption_history.forEach(([k, t, a]) => {
-          applyOpOnState(sim, k, t, a, reserve);
-        });
+        state.disruption_history.forEach(([k, t, a]) => applyOpOnState(sim, k, t, a, reserve));
         const vById = Object.fromEntries(sim.venues.map(v => [v.id, v]));
         const act = sim.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
         const spend = act.reduce((s, e) => s + e.cost + vById[e.venue_id].cost, 0);
@@ -799,51 +873,53 @@
       const assigned = new Set(active.flatMap(e => e.volunteer_ids));
       const unassigned = state.volunteers.filter(v => !assigned.has(v.id));
       const inv = verifyInvariants(state);
+      const baseAtt = state.baseline ? state.baseline.attendance : attendance;
+      const attPct = ((attendance / Math.max(1, baseAtt)) * 100).toFixed(1);
+      const spendPct = Math.min(100, (spend / Math.max(1, state.budget_total)) * 100).toFixed(0);
 
       ["hard_cap", "strict_capped", "recovery_tent"].forEach(m => {
         document.getElementById(`mode-${m}`).classList.toggle("active", state.mode === m);
       });
 
       document.getElementById("kpi-events").textContent = `${active.length} / ${state.events.length}`;
-      document.getElementById("kpi-events-sub").textContent = `${completedCount} COMPLETED · ${fullCount} FULL · ${reducedCount} CAPPED · ${state.events.length - active.length} CANCELLED`;
+      document.getElementById("kpi-events-sub").textContent = `${completedCount} FIXED · ${fullCount} FULL · ${reducedCount} CAPPED`;
       document.getElementById("kpi-spend").textContent = `₹${spend.toLocaleString("en-IN")}`;
-      document.getElementById("kpi-budget-sub").textContent = `Remaining: ₹${(state.budget_total - spend).toLocaleString("en-IN")} of ₹${state.budget_total.toLocaleString("en-IN")}`;
+      document.getElementById("kpi-budget-sub").textContent = `₹${(state.budget_total - spend).toLocaleString("en-IN")} left of ₹${state.budget_total.toLocaleString("en-IN")}`;
+      document.getElementById("spend-bar").style.width = `${spendPct}%`;
       document.getElementById("kpi-attendance").textContent = attendance.toLocaleString("en-IN");
-      const baseAtt = state.baseline ? state.baseline.attendance : attendance;
-      document.getElementById("kpi-attendance-sub").textContent = `${((attendance / Math.max(1, baseAtt)) * 100).toFixed(1)}% of baseline (${baseAtt.toLocaleString("en-IN")})`;
+      document.getElementById("kpi-attendance-sub").textContent = `${attPct}% of ${baseAtt.toLocaleString("en-IN")} baseline`;
+      document.getElementById("att-bar").style.width = `${Math.min(100, attPct)}%`;
       document.getElementById("kpi-vols").textContent = `${assigned.size} / ${state.volunteers.length}`;
-      document.getElementById("kpi-vols-sub").textContent = `${unassigned.length} unassigned · ${mismatches} skill mismatch${mismatches === 1 ? "" : "es"}`;
-      document.getElementById("kpi-step").textContent = state.step;
-      document.getElementById("kpi-venues-sub").textContent = `${state.venues.filter(v => v.open).length} / ${state.venues.length} venues open`;
+      document.getElementById("kpi-vols-sub").textContent = `${unassigned.length} idle · ${mismatches} skill mismatch`;
+      document.getElementById("kpi-venues").textContent = `${state.venues.filter(v => v.open && !v.is_overflow).length} / 10`;
+      document.getElementById("kpi-venues-sub").textContent = `${state.step} disruption${state.step === 1 ? "" : "s"}`;
+      document.getElementById("kpi-step-inline").textContent = state.step;
 
-      const banner = document.getElementById("retention-banner");
+      const retCard = document.getElementById("retention-card");
       if (state.step > 0 && state.baseline) {
         const evPct = ((active.length / Math.max(1, state.baseline.active)) * 100).toFixed(1);
-        const attPct = ((attendance / Math.max(1, state.baseline.attendance)) * 100).toFixed(1);
-        banner.classList.remove("hidden");
-        banner.innerHTML = `
-          <strong>Before vs. After (${state.mode}):</strong>
-          <span>Events Saved: <strong>${active.length}/${state.baseline.active} (${evPct}%)</strong></span>
-          <span>Attendance Retained: <strong>${attendance.toLocaleString("en-IN")}/${state.baseline.attendance.toLocaleString("en-IN")} (${attPct}%)</strong></span>
-          <span>Capped-Entry: <strong>${reducedCount}</strong></span>
-          <span>Cancelled: <strong>${state.events.length - active.length}</strong></span>
+        retCard.classList.remove("hidden");
+        document.getElementById("retention-banner").innerHTML = `
+          <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Events Saved</span><strong>${active.length}/${state.baseline.active} (${evPct}%)</strong></div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Attendance Retained</span><strong>${attendance.toLocaleString("en-IN")} (${attPct}%)</strong></div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Capped-Entry</span><strong>${reducedCount}</strong></div>
+          <div style="display:flex; justify-content:space-between;"><span>Cancelled</span><strong>${state.events.length - active.length}</strong></div>
         `;
       } else {
-        banner.classList.add("hidden");
+        retCard.classList.add("hidden");
       }
 
       const badge = document.getElementById("invariant-badge");
-      badge.className = `badge ${inv.length ? "bad" : "ok"}`;
+      badge.className = `pill ${inv.length ? "dark-bad" : "dark-ok"}`;
       badge.textContent = inv.length ? `✖ ${inv.length} Violations` : "● 0 Invariant Violations";
 
-      // Benchmark table
       const rows = computeBenchmark();
       document.getElementById("benchmark-body").innerHTML = rows.map(r => {
-        const activeMark = r.mode === state.mode ? ' <span class="badge ok">ACTIVE</span>' : "";
+        const activeMark = r.mode === state.mode ? ' <span class="pill ok">ACTIVE</span>' : "";
         return `<tr>
           <td><strong>${r.label}</strong>${activeMark}</td>
-          <td>${r.saved} / ${r.total}</td>
-          <td>${r.saved50} / ${r.total}</td>
+          <td>${r.saved}/${r.total}</td>
+          <td>${r.saved50}/${r.total}</td>
           <td>${r.ret.toLocaleString("en-IN")} (${((r.ret / 13785) * 100).toFixed(1)}%)</td>
           <td>₹${r.spend.toLocaleString("en-IN")}</td>
           <td>₹${r.rem.toLocaleString("en-IN")}</td>
@@ -855,16 +931,16 @@
       const curve = computeTentCurve();
       document.getElementById("tent-curve-body").innerHTML = curve.map(c => `<tr>
         <td class="mono">₹${c.rent.toLocaleString("en-IN")}</td>
-        <td>${c.saved} / ${c.total}</td>
+        <td>${c.saved}/${c.total}</td>
         <td>${c.ret.toLocaleString("en-IN")}</td>
         <td>₹${c.spend.toLocaleString("en-IN")}</td>
         <td>₹${c.rem.toLocaleString("en-IN")}</td>
-        <td><span class="badge ${c.fits ? "ok" : "bad"}">${c.fits ? "FITS (≥₹25k reserve)" : "OVER / DROPS EVENTS"}</span></td>
+        <td><span class="pill ${c.fits ? "ok" : "bad"}">${c.fits ? "FITS (≥₹25k reserve)" : "OVER RESERVE"}</span></td>
       </tr>`).join("");
 
       document.getElementById("venue-select").innerHTML = state.venues
         .filter(v => v.open && !v.is_overflow)
-        .map(v => `<option value="${v.id}">${v.id} — ${v.name} (Cap ${v.capacity})</option>`).join("");
+        .map(v => `<option value="${v.id}">${v.id} — ${v.name} (${v.capacity})</option>`).join("");
       document.getElementById("event-select").innerHTML = state.events
         .filter(e => e.status === "SCHEDULED" || e.status === "SCHEDULED_REDUCED")
         .map(e => `<option value="${e.id}">${e.id} — ${e.title}</option>`).join("");
@@ -879,12 +955,12 @@
           const ev = active.find(e => e.slot === sIdx && e.venue_id === v.id);
           if (!ev) return `<td class="${v.open ? "" : "closed-col"}" style="color:var(--muted);">—</td>`;
           const cls = ev.status === "COMPLETED" ? "fixed" : (movedSet.has(ev.id) ? "moved" : "");
-          const capText = ev.status === "SCHEDULED_REDUCED" ? `${ev.retained_attendance}/${ev.expected_attendance} (CAPPED)` : `${ev.retained_attendance} pax`;
+          const capText = ev.status === "SCHEDULED_REDUCED" ? `${ev.retained_attendance}/${ev.expected_attendance} CAPPED` : `${ev.retained_attendance} pax`;
           return `<td class="${v.open ? "" : "closed-col"}">
             <div class="cell-card ${cls}">
               <div class="mono"><strong>${ev.id}</strong> · P${ev.priority}</div>
-              <div>${ev.title}</div>
-              <div style="color:var(--muted); margin-top:2px;">${capText} · ${ev.volunteer_ids.length} vols</div>
+              <div style="font-weight:500;">${ev.title}</div>
+              <div style="color:var(--muted); margin-top:2px;">${capText} · ${ev.volunteer_ids.length}v</div>
             </div>
           </td>`;
         }).join("");
@@ -901,7 +977,7 @@
           <td>${e.title}</td>
           <td>${e.slot !== null ? SLOTS[e.slot] : "—"}</td>
           <td>${v ? `${v.id} (${v.name})` : "—"}</td>
-          <td><span class="badge ${cls}">${e.status}</span></td>
+          <td><span class="pill ${cls}">${e.status}</span></td>
           <td>P${e.priority}</td>
           <td>${e.retained_attendance} / ${e.expected_attendance}</td>
           <td class="mono">${e.volunteer_ids.length ? e.volunteer_ids.join(", ") : "—"}</td>
@@ -914,17 +990,17 @@
             <td>#${c.step}</td>
             <td class="mono">${c.disruption}</td>
             <td>${c.event_id} — ${c.event_title}</td>
-            <td><span class="badge ${c.action === "CANCELLED" ? "bad" : "warn"}">${c.action}</span></td>
+            <td><span class="pill ${c.action === "CANCELLED" ? "bad" : "warn"}">${c.action}</span></td>
             <td>${c.detail}</td>
             <td>${c.budget_delta >= 0 ? "+" : ""}₹${c.budget_delta.toLocaleString("en-IN")}</td>
             <td>${c.attendance_impact}</td>
           </tr>`).join("")
-        : `<tr><td colspan="7" style="color:var(--muted);">No disruptions injected yet. Use the controls above to close venues, cancel speakers, or withdraw sponsor funds.</td></tr>`;
+        : `<tr><td colspan="7" style="color:var(--muted);">No disruptions injected yet.</td></tr>`;
 
       document.getElementById("venues-body").innerHTML = visibleVenues.map(v => `<tr>
         <td class="mono">${v.id}</td><td>${v.name}</td><td>${v.capacity}</td>
         <td>₹${v.cost.toLocaleString("en-IN")}</td>
-        <td><span class="badge ${v.open ? "ok" : "bad"}">${v.open ? "OPEN" : "CLOSED"}</span></td>
+        <td><span class="pill ${v.open ? "ok" : "bad"}">${v.open ? "OPEN" : "CLOSED"}</span></td>
       </tr>`).join("");
       document.getElementById("unassigned-vols").textContent = unassigned.length
         ? unassigned.map(v => `${v.id} (${v.skill})`).join(", ")
@@ -1045,7 +1121,11 @@
     }
 
     function showTab(name, btn) {
-      ["matrix", "schedule", "changelog", "resources"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== name));
+      ["matrix", "benchmark", "schedule", "changelog", "resources"].forEach(t => {
+        const el = document.getElementById(`tab-${t}`);
+        el.classList.toggle("hidden", t !== name);
+        if (t === "benchmark") el.style.display = t === name ? "flex" : "none";
+      });
       document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
     }
