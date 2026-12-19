@@ -44,5 +44,7 @@ Generated via `python3 scripts/benchmark_all_disruptions.py`:
 
 ## Limitations & Assumptions
 - **Refundable venue setup fees:** Cancelled events release 100% of their venue setup fee; non-refundable deposits would reduce remaining headroom.
-- **Overflow Tent (`V11`) is opt-in:** Disabled by default (`strict_capped` uses only the 10 original venues); enabled explicitly in Tier 2 (`recovery_tent`).
+- **Overflow Tent (`V11`) & `₹25,000` Reserve:** `V11` is opt-in (`strict_capped` uses only the 10 original venues with `reserve_inr = 0`); the `₹25,000` safety reserve applies to Tier 2 (`recovery_tent`). At `₹20k/slot` (`4` tent slots + `E27` in `V04`) and `₹25k/slot` (`3` tent slots + `E27` in `V04` + `E08` in `V05`), total venue spend happens to equal `₹84,000` in both cases (`₹4,66,000` total spend, `13,415` vs `12,915` retained).
+- **Baseline `skill_mismatches = 1`:** `S1` (`COMPLETED`) requires `8 tech` volunteers (`E02: 3 + E03: 3 + E06: 2`) while only `7 tech` volunteers are available in `S1`, causing 1 structural mismatch on `E06` (`0` new mismatches added by Tier 0/1 disruptions).
+- **Floor sensitivity (`V01 + V02`):** `floor 0.35 → 30/30` (`11,215` pax), `floor 0.40 → 28/30` (`10,615` pax), `floor 0.50 → 26/30` (`9,915` pax).
 - **Heuristic vs. MILP/CP-SAT:** Solutions are deterministic best-found via priority-dominant packing + 1-swap relocation + partial-tent search, not a formal CP-SAT optimality proof.
