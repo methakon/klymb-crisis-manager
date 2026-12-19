@@ -296,11 +296,26 @@
       <table>
         <thead>
           <tr>
-            <th>Recovery Tier</th><th>Events Saved</th><th>Attendance Retained</th>
+            <th>Recovery Tier</th><th>Events Saved</th><th>≥50% Retained</th><th>Attendance Retained</th>
             <th>Total Spend</th><th>Remaining Funds</th><th>Skill Mismatches</th><th>Unassigned Vols</th>
           </tr>
         </thead>
         <tbody id="benchmark-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <div style="padding:12px 14px; border-bottom:1px solid var(--border); font-weight:600; font-size:0.9rem;">
+        Tier 2 Overflow Tent Rent Trade-Off (₹25,000 Safety Reserve Cutoff at ₹19,000/slot)
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Tent Rent / Slot</th><th>Events Saved</th><th>Attendance Retained</th>
+            <th>Total Spend</th><th>Remaining Funds</th><th>Fits w/ ₹25k Reserve?</th>
+          </tr>
+        </thead>
+        <tbody id="tent-curve-body"></tbody>
       </table>
     </section>
 
@@ -511,7 +526,7 @@
         upcoming.push(ev);
       });
 
-      upcoming.sort((a, b) => (b.priority - a.priority) || ((b.expected_attendance / Math.max(1, b.cost)) - (a.expected_attendance / Math.max(1, a.cost))) || a.id.localeCompare(b.id));
+      upcoming.sort((a, b) => (b.priority - a.priority) || (b.expected_attendance - a.expected_attendance) || ((b.expected_attendance / Math.max(1, b.cost)) - (a.expected_attendance / Math.max(1, a.cost))) || a.id.localeCompare(b.id));
       const openVenues = st.venues.filter(v => v.open);
       const allowCapped = st.mode === "strict_capped" || st.mode === "recovery_tent";
 
@@ -701,11 +716,35 @@
         state.disruption_history.forEach(([k, t, a]) => applyOpOnState(sim, k, t, a));
         const vById = Object.fromEntries(sim.venues.map(v => [v.id, v]));
         const act = sim.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
+        const saved50 = act.filter(e => e.retained_attendance >= 0.5 * e.expected_attendance).length;
         const spend = act.reduce((s, e) => s + e.cost + vById[e.venue_id].cost, 0);
         const ret = act.reduce((s, e) => s + e.retained_attendance, 0);
         const mm = act.reduce((s, e) => s + e.skill_mismatches, 0);
         const assg = new Set(act.flatMap(e => e.volunteer_ids));
-        return { mode, label, saved: act.length, total: sim.events.length, ret, spend, rem: sim.budget_total - spend, mm, unassg: sim.volunteers.length - assg.size };
+        return { mode, label, saved: act.length, saved50, total: sim.events.length, ret, spend, rem: sim.budget_total - spend, mm, unassg: sim.volunteers.length - assg.size };
+      });
+    }
+
+    function computeTentCurve() {
+      const rents = [5000, 10000, 15000, 19000, 20000, 25000];
+      const reserve = 25000;
+      return rents.map(rent => {
+        const sim = buildDefaultFestival("recovery_tent");
+        ensureTent(sim);
+        const tent = sim.venues.find(v => v.id === "V11");
+        if (tent) tent.cost = rent;
+        reoptimize(sim, "INITIAL_PLAN", new Set());
+        state.disruption_history.forEach(([k, t, a]) => {
+          sim.budget_total = Math.max(0, sim.budget_total - (k === "SPONSOR_WITHDRAW" ? a : 0));
+          if (k !== "SPONSOR_WITHDRAW") applyOpOnState(sim, k, t, a);
+          else { sim.step += 1; sim.disruption_history.push([k, t, a]); reoptimize(sim, `${k}:${a}`, new Set()); }
+        });
+        const vById = Object.fromEntries(sim.venues.map(v => [v.id, v]));
+        const act = sim.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
+        const spend = act.reduce((s, e) => s + e.cost + vById[e.venue_id].cost, 0);
+        const rem = sim.budget_total - spend;
+        const ret = act.reduce((s, e) => s + e.retained_attendance, 0);
+        return { rent, saved: act.length, total: sim.events.length, ret, spend, rem, fits: act.length === sim.events.length && rem >= reserve };
       });
     }
 
@@ -765,6 +804,7 @@
         return `<tr>
           <td><strong>${r.label}</strong>${activeMark}</td>
           <td>${r.saved} / ${r.total}</td>
+          <td>${r.saved50} / ${r.total}</td>
           <td>${r.ret.toLocaleString("en-IN")} (${((r.ret / 13785) * 100).toFixed(1)}%)</td>
           <td>₹${r.spend.toLocaleString("en-IN")}</td>
           <td>₹${r.rem.toLocaleString("en-IN")}</td>
@@ -772,6 +812,16 @@
           <td>${r.unassg}</td>
         </tr>`;
       }).join("");
+
+      const curve = computeTentCurve();
+      document.getElementById("tent-curve-body").innerHTML = curve.map(c => `<tr>
+        <td class="mono">₹${c.rent.toLocaleString("en-IN")}</td>
+        <td>${c.saved} / ${c.total}</td>
+        <td>${c.ret.toLocaleString("en-IN")}</td>
+        <td>₹${c.spend.toLocaleString("en-IN")}</td>
+        <td>₹${c.rem.toLocaleString("en-IN")}</td>
+        <td><span class="badge ${c.fits ? "ok" : "bad"}">${c.fits ? "FITS (≥₹25k reserve)" : "OVER / DROPS EVENTS"}</span></td>
+      </tr>`).join("");
 
       document.getElementById("venue-select").innerHTML = state.venues
         .filter(v => v.open && !v.is_overflow)

@@ -293,7 +293,7 @@ class CrisisManager:
             ev.skill_mismatches = 0
             upcoming.append(ev)
 
-        upcoming.sort(key=lambda e: (-e.priority, -(e.expected_attendance / max(1, e.cost)), e.id))
+        upcoming.sort(key=lambda e: (-e.priority, -e.expected_attendance, -(e.expected_attendance / max(1, e.cost)), e.id))
         spend = fixed_spend
         spend_cap = max(0, self.budget_total - (self.reserve_inr if self.step_count > 0 else 0))
         open_venues = [v for v in self.venues.values() if v.open]
@@ -551,6 +551,33 @@ class CrisisManager:
         self._reoptimize(disruption_label=label, cancelled_ids=cancelled)
         return self.snapshot()
 
+    def tent_tradeoff_curve(self, rents: Optional[List[int]] = None, reserve_inr: int = 25000) -> List[Dict[str, Any]]:
+        """Evaluate Tier 2 (Overflow Tent V11) across tent rent/slot rates with safety reserve."""
+        rent_list = rents or [5000, 10000, 15000, 19000, 20000, 25000]
+        curve = []
+        for rent in rent_list:
+            sim = CrisisManager(
+                mode="recovery_tent",
+                min_viable_fraction=self.min_viable_fraction,
+                tent_capacity=self.tent_capacity,
+                tent_cost=rent,
+                reserve_inr=reserve_inr,
+            )
+            for kind, target, amount in self.disruption_history:
+                sim.apply_disruption(kind, target=target, amount=amount)
+            s = sim.snapshot()
+            curve.append({
+                "tent_rent_per_slot": rent,
+                "reserve_inr": reserve_inr,
+                "events_saved": s["active_events_count"],
+                "events_saved_50pct": s["events_saved_50pct"],
+                "attendance_retained": s["attendance_saved"],
+                "total_spend": s["total_spend"],
+                "remaining_funds": s["remaining_funds"],
+                "fits_with_reserve": s["active_events_count"] == len(sim.events) and s["remaining_funds"] >= reserve_inr,
+            })
+        return curve
+
     def compare_tiers(self) -> List[Dict[str, Any]]:
         """Evaluate the current disruption sequence across all 3 tiers side-by-side."""
         rows = []
@@ -568,6 +595,7 @@ class CrisisManager:
                 "mode": m,
                 "label": title,
                 "events_saved": s["active_events_count"],
+                "events_saved_50pct": s["events_saved_50pct"],
                 "total_events": len(sim.events),
                 "attendance_retained": s["attendance_saved"],
                 "total_spend": s["total_spend"],
@@ -624,6 +652,7 @@ class CrisisManager:
         assigned_vols = {vid for e in active for vid in e.volunteer_ids}
         unassigned_vols = sorted(set(self.volunteers.keys()) - assigned_vols)
         attendance_saved = sum(e.retained_attendance for e in active)
+        events_saved_50pct = sum(1 for e in active if e.retained_attendance >= 0.5 * e.expected_attendance)
         skill_mismatches = sum(e.skill_mismatches for e in active)
         invariants = self.verify_invariants()
 
@@ -635,6 +664,7 @@ class CrisisManager:
             "total_spend": total_spend,
             "remaining_funds": self.budget_total - total_spend,
             "active_events_count": len(active),
+            "events_saved_50pct": events_saved_50pct,
             "completed_events_count": sum(1 for e in active if e.status == "COMPLETED"),
             "scheduled_events_count": sum(1 for e in active if e.status == "SCHEDULED"),
             "reduced_events_count": sum(1 for e in active if e.status == "SCHEDULED_REDUCED"),

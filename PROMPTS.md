@@ -22,3 +22,6 @@
 
 ## 5. Three-Tier Recovery & Benchmark Prompt (Iteration 3)
 > "Model three explicit recovery tiers: `hard_cap` (cancel-only), `strict_capped` (default, no new venues, lossless swap + `SCHEDULED_REDUCED` capped-entry with `min_viable_fraction=0.35`), and `recovery_tent` (Emergency Overflow Marquee `V11` with `1,200` cap at `₹15,000/slot`). Track `skill_mismatches` explicitly, verify `retained_attendance <= venue.capacity` in all modes, and render a live 3-tier benchmark table side-by-side."
+
+## 6. Priority-Dominance, ≥50% Retention & Test Suite Prompt (Iteration 4)
+> "Fix `E25` (P10) vs `E20` (P9) ordering using priority-dominance + largest-attendance-first tie-break so both P10 events are saved in Tier 1. Add `events_saved_50pct` (`≥50%` retention), a Tent Rent Trade-Off table (`₹5k–₹25k/slot` with `₹25k` reserve), rubric-mapped `README.md`, and 9 unit tests covering SHA-256 determinism, cascading disruptions, exact budget equality, reserve enforcement, and `COMPLETED` rejection."
