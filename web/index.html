@@ -42,9 +42,9 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 5px 10px;
+      padding: 4px 9px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.75rem;
       font-weight: 600;
       border: 1px solid var(--border);
       background: var(--panel);
@@ -54,12 +54,12 @@
     .badge.warn { color: var(--warn); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
     .badge.fixed { color: #c4b5fd; border-color: rgba(139,92,246,0.4); background: rgba(139,92,246,0.12); }
 
-    main { max-width: 1360px; margin: 0 auto; padding: 20px 24px 48px; }
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 48px; }
     .kpis {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
       gap: 12px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     .kpi {
       background: var(--panel);
@@ -67,9 +67,22 @@
       border-radius: 10px;
       padding: 14px 16px;
     }
-    .kpi .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
-    .kpi .sub { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+    .kpi .label { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+    .kpi .sub { color: var(--muted); font-size: 0.77rem; margin-top: 2px; }
+
+    .retention-banner {
+      background: rgba(79,140,255,0.08);
+      border: 1px solid rgba(79,140,255,0.35);
+      border-radius: 10px;
+      padding: 11px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: center;
+      font-size: 0.86rem;
+    }
 
     .controls {
       background: var(--panel);
@@ -79,21 +92,30 @@
       margin-bottom: 18px;
     }
     .controls h2 { margin: 0 0 12px; font-size: 1rem; }
+    .nl-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .nl-bar input { flex: 1; min-width: 260px; }
+    .nl-bar button { width: auto; padding: 8px 16px; }
+
     .control-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 12px;
       align-items: end;
     }
-    .field label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
-    select, input, button {
+    .field label { display: block; font-size: 0.76rem; color: var(--muted); margin-bottom: 5px; }
+    select, input, textarea, button {
       width: 100%;
       padding: 8px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--panel-2);
       color: var(--text);
-      font-size: 0.88rem;
+      font-size: 0.86rem;
     }
     button {
       cursor: pointer;
@@ -132,12 +154,23 @@
       border-radius: 12px;
       overflow-x: auto;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; background: #101726; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 9px 11px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; background: #101726; }
     tr:hover td { background: rgba(79,140,255,0.05); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
     .hidden { display: none; }
+    .cell-card {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 0.76rem;
+    }
+    .cell-card.moved { border-color: rgba(245,158,11,0.6); background: rgba(245,158,11,0.1); }
+    .cell-card.fixed { border-color: rgba(139,92,246,0.5); background: rgba(139,92,246,0.1); }
+    .closed-col { opacity: 0.45; background: rgba(239,68,68,0.06); }
+    .nl-status { font-size: 0.8rem; color: var(--warn); margin-bottom: 10px; }
   </style>
 </head>
 <body>
@@ -148,6 +181,7 @@
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
       <span id="invariant-badge" class="badge ok">● 0 Invariant Violations</span>
+      <button class="secondary" style="width:auto;" onclick="toggleCustomModal()">Load Custom JSON</button>
       <button class="secondary" style="width:auto;" onclick="downloadJson()">Export JSON</button>
       <button class="secondary" style="width:auto;" onclick="resetFestival()">Reset Plan</button>
     </div>
@@ -172,8 +206,8 @@
       </div>
       <div class="kpi">
         <div class="label">Volunteers Assigned</div>
-        <div class="val" id="kpi-vols">34 / 50</div>
-        <div class="sub" id="kpi-vols-sub">16 unassigned volunteers</div>
+        <div class="val" id="kpi-vols">48 / 50</div>
+        <div class="sub" id="kpi-vols-sub">2 unassigned volunteers</div>
       </div>
       <div class="kpi">
         <div class="label">Disruptions Processed</div>
@@ -182,8 +216,26 @@
       </div>
     </section>
 
+    <div id="retention-banner" class="retention-banner hidden"></div>
+
+    <section id="custom-json-box" class="controls hidden">
+      <h2>Load Custom Festival JSON (or Paste Edited State)</h2>
+      <textarea id="custom-json-input" rows="6" class="mono" placeholder='{"budget_total": 500000, "venues": [...], "volunteers": [...], "events": [...]}'></textarea>
+      <div class="quick-row">
+        <button onclick="loadCustomJson()">Apply Custom Dataset</button>
+        <button class="secondary" onclick="fillSampleJson()">Fill Current State JSON</button>
+        <button class="secondary" onclick="toggleCustomModal()">Close</button>
+      </div>
+    </section>
+
     <section class="controls">
-      <h2>Inject Live Disruption</h2>
+      <h2>Inject Live Disruption (Natural Language or Structured)</h2>
+      <div class="nl-bar">
+        <input id="nl-input" type="text" placeholder='Try: "Main Auditorium and V02 closed, E13 speaker cancelled, sponsor cut 1.2L, drop 5 volunteers"' />
+        <button onclick="triggerNaturalLanguage()">Apply Crisis Prompt</button>
+      </div>
+      <div id="nl-status" class="nl-status hidden"></div>
+
       <div class="control-grid">
         <div class="field">
           <label>Close Venue</label>
@@ -212,12 +264,20 @@
     </section>
 
     <div class="tabs">
-      <button class="tab active" onclick="showTab('schedule', this)">Schedule (30 Events)</button>
+      <button class="tab active" onclick="showTab('matrix', this)">Timetable Matrix (5×10)</button>
+      <button class="tab" onclick="showTab('schedule', this)">Event List (30)</button>
       <button class="tab" onclick="showTab('changelog', this)">Change Log &amp; Impact</button>
       <button class="tab" onclick="showTab('resources', this)">Venues &amp; Volunteers</button>
     </div>
 
-    <section id="tab-schedule" class="panel">
+    <section id="tab-matrix" class="panel">
+      <table>
+        <thead id="matrix-head"></thead>
+        <tbody id="matrix-body"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-schedule" class="panel hidden">
       <table>
         <thead>
           <tr>
@@ -321,17 +381,21 @@
         cost: r[4], required_volunteers: r[5], required_skill: r[6],
         preferred_slot: r[7], status: r[8], slot: null, venue_id: null, volunteer_ids: []
       }));
-      return { budget_total: 500000, venues, volunteers, events: rawEvents, step: 0, change_log: [] };
+      return { budget_total: 500000, venues, volunteers, events: rawEvents, step: 0, change_log: [], baseline: null };
     }
 
     let state;
 
-    function findVolunteers(slot, count, skill, busyMap) {
+    function findVolunteers(slot, count, skill, busyMap, volLoad) {
       if (!busyMap[slot]) busyMap[slot] = new Set();
       const busy = busyMap[slot];
       const candidates = state.volunteers
         .filter(v => v.available_slots.includes(slot) && !busy.has(v.id))
-        .sort((a, b) => ((a.skill === skill ? 0 : 1) - (b.skill === skill ? 0 : 1)) || a.id.localeCompare(b.id));
+        .sort((a, b) =>
+          ((a.skill === skill ? 0 : 1) - (b.skill === skill ? 0 : 1)) ||
+          ((volLoad[a.id] || 0) - (volLoad[b.id] || 0)) ||
+          a.id.localeCompare(b.id)
+        );
       if (candidates.length < count) return null;
       return candidates.slice(0, count).map(v => v.id);
     }
@@ -340,8 +404,10 @@
       const prev = {};
       state.events.forEach(e => { prev[e.id] = { status: e.status, slot: e.slot, venue_id: e.venue_id }; });
 
-      const usedSlots = new Set();
+      const usedSlots = {};
       const busyVols = {};
+      const volLoad = {};
+      state.volunteers.forEach(v => { volLoad[v.id] = 0; });
       let spend = 0;
       const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
 
@@ -350,16 +416,16 @@
         if (ev.slot === null) ev.slot = ev.preferred_slot;
         if (!ev.venue_id) {
           const fit = state.venues
-            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots.has(`${ev.slot}|${v.id}`))
+            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots[`${ev.slot}|${v.id}`])
             .sort((a,b) => (a.capacity - b.capacity) || (a.cost - b.cost));
           ev.venue_id = fit[0].id;
         }
-        usedSlots.add(`${ev.slot}|${ev.venue_id}`);
+        usedSlots[`${ev.slot}|${ev.venue_id}`] = ev.id;
         if (!ev.volunteer_ids.length) {
-          ev.volunteer_ids = findVolunteers(ev.slot, ev.required_volunteers, ev.required_skill, busyVols) || [];
+          ev.volunteer_ids = findVolunteers(ev.slot, ev.required_volunteers, ev.required_skill, busyVols, volLoad) || [];
         }
         if (!busyVols[ev.slot]) busyVols[ev.slot] = new Set();
-        ev.volunteer_ids.forEach(vid => busyVols[ev.slot].add(vid));
+        ev.volunteer_ids.forEach(vid => { busyVols[ev.slot].add(vid); volLoad[vid] = (volLoad[vid] || 0) + 1; });
         spend += ev.cost + venueById[ev.venue_id].cost;
       });
 
@@ -377,26 +443,69 @@
 
       upcoming.sort((a, b) => (b.priority - a.priority) || ((b.expected_attendance / Math.max(1, b.cost)) - (a.expected_attendance / Math.max(1, a.cost))) || a.id.localeCompare(b.id));
       const openVenues = state.venues.filter(v => v.open);
+      const unplaced = [];
 
-      for (const ev of upcoming) {
+      function tryPlace(ev) {
         const slotOrder = [0,1,2,3,4].sort((a,b) => (Math.abs(a - ev.preferred_slot) - Math.abs(b - ev.preferred_slot)) || (a - b));
-        let placed = false;
         for (const s of slotOrder) {
-          const vols = findVolunteers(s, ev.required_volunteers, ev.required_skill, busyVols);
+          const vols = findVolunteers(s, ev.required_volunteers, ev.required_skill, busyVols, volLoad);
           if (!vols) continue;
           const candidates = openVenues
-            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots.has(`${s}|${v.id}`) && spend + ev.cost + v.cost <= state.budget_total)
+            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots[`${s}|${v.id}`] && spend + ev.cost + v.cost <= state.budget_total)
             .sort((a,b) => ((a.capacity - ev.expected_attendance) - (b.capacity - ev.expected_attendance)) || (a.cost - b.cost));
           if (!candidates.length) continue;
           const chosen = candidates[0];
           ev.status = "SCHEDULED"; ev.slot = s; ev.venue_id = chosen.id; ev.volunteer_ids = vols;
-          usedSlots.add(`${s}|${chosen.id}`);
-          vols.forEach(vid => busyVols[s].add(vid));
+          usedSlots[`${s}|${chosen.id}`] = ev.id;
+          vols.forEach(vid => { busyVols[s].add(vid); volLoad[vid] = (volLoad[vid] || 0) + 1; });
           spend += ev.cost + chosen.cost;
-          placed = true;
-          break;
+          return true;
         }
-        if (!placed) {
+        return false;
+      }
+
+      for (const ev of upcoming) {
+        if (!tryPlace(ev)) unplaced.push(ev);
+      }
+
+      // 3. Swap/Displacement rescue pass
+      const eventById = Object.fromEntries(state.events.map(e => [e.id, e]));
+      for (const ev of unplaced) {
+        let rescued = false;
+        const slotOrder = [0,1,2,3,4].sort((a,b) => (Math.abs(a - ev.preferred_slot) - Math.abs(b - ev.preferred_slot)) || (a - b));
+        for (const s of slotOrder) {
+          const bigVenues = openVenues
+            .filter(v => v.capacity >= ev.expected_attendance && usedSlots[`${s}|${v.id}`])
+            .sort((a,b) => (a.capacity - b.capacity) || (a.cost - b.cost));
+          for (const bv of bigVenues) {
+            const occ = eventById[usedSlots[`${s}|${bv.id}`]];
+            if (!occ || occ.status === "COMPLETED") continue;
+            const oldS = occ.slot, oldV = occ.venue_id, oldVols = [...occ.volunteer_ids];
+            delete usedSlots[`${oldS}|${oldV}`];
+            oldVols.forEach(vid => { busyVols[oldS].delete(vid); volLoad[vid] -= 1; });
+            spend -= occ.cost + bv.cost;
+
+            const volsEv = findVolunteers(s, ev.required_volunteers, ev.required_skill, busyVols, volLoad);
+            if (volsEv && spend + ev.cost + bv.cost <= state.budget_total) {
+              ev.status = "SCHEDULED"; ev.slot = s; ev.venue_id = bv.id; ev.volunteer_ids = volsEv;
+              usedSlots[`${s}|${bv.id}`] = ev.id;
+              volsEv.forEach(vid => { busyVols[s].add(vid); volLoad[vid] += 1; });
+              spend += ev.cost + bv.cost;
+              if (tryPlace(occ)) { rescued = true; break; }
+              delete usedSlots[`${s}|${bv.id}`];
+              volsEv.forEach(vid => { busyVols[s].delete(vid); volLoad[vid] -= 1; });
+              spend -= ev.cost + bv.cost;
+              ev.status = "UPCOMING"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+            }
+
+            occ.status = "SCHEDULED"; occ.slot = oldS; occ.venue_id = oldV; occ.volunteer_ids = oldVols;
+            usedSlots[`${oldS}|${oldV}`] = occ.id;
+            oldVols.forEach(vid => { busyVols[oldS].add(vid); volLoad[vid] += 1; });
+            spend += occ.cost + bv.cost;
+          }
+          if (rescued) break;
+        }
+        if (!rescued) {
           ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
         }
       }
@@ -477,17 +586,53 @@
       document.getElementById("kpi-step").textContent = state.step;
       document.getElementById("kpi-venues-sub").textContent = `${state.venues.filter(v => v.open).length} / ${state.venues.length} venues open`;
 
+      const banner = document.getElementById("retention-banner");
+      if (state.step > 0 && state.baseline) {
+        const evPct = ((active.length / Math.max(1, state.baseline.active)) * 100).toFixed(1);
+        const attPct = ((attendance / Math.max(1, state.baseline.attendance)) * 100).toFixed(1);
+        banner.classList.remove("hidden");
+        banner.innerHTML = `
+          <strong>Before vs. After Disruption:</strong>
+          <span>Events Saved: <strong>${active.length}/${state.baseline.active} (${evPct}%)</strong></span>
+          <span>Attendance Retained: <strong>${attendance.toLocaleString("en-IN")}/${state.baseline.attendance.toLocaleString("en-IN")} (${attPct}%)</strong></span>
+          <span>Moved Events: <strong>${state.change_log.filter(c => c.action === "MOVED").length}</strong></span>
+          <span>Cancelled: <strong>${state.events.length - active.length}</strong></span>
+        `;
+      } else {
+        banner.classList.add("hidden");
+      }
+
       const badge = document.getElementById("invariant-badge");
       badge.className = `badge ${inv.length ? "bad" : "ok"}`;
       badge.textContent = inv.length ? `✖ ${inv.length} Violations` : "● 0 Invariant Violations";
 
-      // Dropdowns
       document.getElementById("venue-select").innerHTML = state.venues
         .filter(v => v.open)
         .map(v => `<option value="${v.id}">${v.id} — ${v.name} (Cap ${v.capacity})</option>`).join("");
       document.getElementById("event-select").innerHTML = state.events
         .filter(e => e.status === "SCHEDULED")
         .map(e => `<option value="${e.id}">${e.id} — ${e.title}</option>`).join("");
+
+      // Matrix View (5 slots x 10 venues)
+      const movedSet = new Set(state.change_log.filter(c => c.action === "MOVED").map(c => c.event_id));
+      document.getElementById("matrix-head").innerHTML = `<tr><th>Slot</th>${state.venues.map(v =>
+        `<th class="${v.open ? "" : "closed-col"}">${v.id}<br>${v.name}${v.open ? "" : " (CLOSED)"}</th>`
+      ).join("")}</tr>`;
+      document.getElementById("matrix-body").innerHTML = SLOTS.map((sname, sIdx) => {
+        const cells = state.venues.map(v => {
+          const ev = active.find(e => e.slot === sIdx && e.venue_id === v.id);
+          if (!ev) return `<td class="${v.open ? "" : "closed-col"}" style="color:var(--muted);">—</td>`;
+          const cls = ev.status === "COMPLETED" ? "fixed" : (movedSet.has(ev.id) ? "moved" : "");
+          return `<td class="${v.open ? "" : "closed-col"}">
+            <div class="cell-card ${cls}">
+              <div class="mono"><strong>${ev.id}</strong> · P${ev.priority}</div>
+              <div>${ev.title}</div>
+              <div style="color:var(--muted); margin-top:2px;">${ev.expected_attendance} pax · ${ev.volunteer_ids.length} vols</div>
+            </div>
+          </td>`;
+        }).join("");
+        return `<tr><td class="mono"><strong>${sname}</strong></td>${cells}</tr>`;
+      }).join("");
 
       // Schedule table
       const sorted = state.events.slice().sort((a,b) => ((a.slot ?? 99) - (b.slot ?? 99)) || a.id.localeCompare(b.id));
@@ -508,7 +653,6 @@
         </tr>`;
       }).join("");
 
-      // Change log
       document.getElementById("changelog-body").innerHTML = state.change_log.length
         ? state.change_log.map(c => `<tr>
             <td>#${c.step}</td>
@@ -521,7 +665,6 @@
           </tr>`).join("")
         : `<tr><td colspan="7" style="color:var(--muted);">No disruptions injected yet. Use the controls above to close venues, cancel speakers, or withdraw sponsor funds.</td></tr>`;
 
-      // Resources
       document.getElementById("venues-body").innerHTML = state.venues.map(v => `<tr>
         <td class="mono">${v.id}</td><td>${v.name}</td><td>${v.capacity}</td>
         <td>₹${v.cost.toLocaleString("en-IN")}</td>
@@ -562,9 +705,96 @@
 
     function triggerVolunteerDrop(n) {
       state.step += 1;
-      state.volunteers = state.volunteers.slice(0, Math.max(0, state.volunteers.length - n));
-      reoptimize(`VOLUNTEER_DROP:${n}`, new Set());
+      const completedVols = new Set(
+        state.events.filter(e => e.status === "COMPLETED").flatMap(e => e.volunteer_ids)
+      );
+      const droppable = state.volunteers
+        .map(v => v.id)
+        .filter(id => !completedVols.has(id))
+        .sort()
+        .reverse()
+        .slice(0, n);
+      const dropSet = new Set(droppable);
+      state.volunteers = state.volunteers.filter(v => !dropSet.has(v.id));
+      reoptimize(`VOLUNTEER_DROP:${droppable.length}`, new Set());
       render();
+    }
+
+    function triggerNaturalLanguage() {
+      const text = (document.getElementById("nl-input").value || "").trim();
+      const statusEl = document.getElementById("nl-status");
+      if (!text) return;
+      const lower = text.toLowerCase();
+      let applied = [];
+
+      if (/close|closed|flood|shut|unavailable|down/.test(lower)) {
+        state.venues.forEach(v => {
+          if (new RegExp(`\\b${v.id.toLowerCase()}\\b`).test(lower) || lower.includes(v.name.toLowerCase())) {
+            triggerVenueClose(v.id);
+            applied.push(`Closed ${v.id}`);
+          }
+        });
+      }
+      if (/cancel|drop|sick|unavailable|pull/.test(lower)) {
+        state.events.forEach(e => {
+          if (new RegExp(`\\b${e.id.toLowerCase()}\\b`).test(lower) || lower.includes(e.title.toLowerCase())) {
+            triggerSpeakerCancel(e.id);
+            applied.push(`Cancelled ${e.id}`);
+          }
+        });
+      }
+      const sponsorRe = /(?:sponsor|withdraw|cut|budget|pull\w*)\D{0,20}(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(lakh|lac|l|k)?/g;
+      let m;
+      while ((m = sponsorRe.exec(lower)) !== null) {
+        const raw = parseFloat(m[1].replace(/,/g, ""));
+        const unit = m[2] || "";
+        const amt = unit === "k" ? Math.round(raw * 1000) : (/l/.test(unit) ? Math.round(raw * 100000) : Math.round(raw));
+        if (amt > 0) { triggerSponsorWithdraw(amt); applied.push(`Withdrew ₹${amt.toLocaleString("en-IN")}`); }
+      }
+      const vm = lower.match(/(\d+)\s+volunteer/);
+      if (vm && /drop|lost|leave|absent|sick|unavailable/.test(lower)) {
+        const n = parseInt(vm[1], 10);
+        triggerVolunteerDrop(n);
+        applied.push(`Dropped ${n} volunteers`);
+      }
+
+      statusEl.classList.remove("hidden");
+      statusEl.textContent = applied.length
+        ? `Parsed & applied: ${applied.join(" · ")}`
+        : "No matching venue, event, sponsor amount, or volunteer drop detected in text.";
+    }
+
+    function toggleCustomModal() {
+      document.getElementById("custom-json-box").classList.toggle("hidden");
+    }
+    function fillSampleJson() {
+      document.getElementById("custom-json-input").value = JSON.stringify({
+        budget_total: state.budget_total,
+        venues: state.venues,
+        volunteers: state.volunteers,
+        events: state.events.map(({ slot, venue_id, volunteer_ids, ...rest }) => ({ ...rest, slot: null, venue_id: null, volunteer_ids: [] }))
+      }, null, 2);
+    }
+    function loadCustomJson() {
+      try {
+        const data = JSON.parse(document.getElementById("custom-json-input").value);
+        state = {
+          budget_total: data.budget_total || 500000,
+          venues: data.venues,
+          volunteers: data.volunteers,
+          events: data.events,
+          step: 0,
+          change_log: [],
+          baseline: null
+        };
+        reoptimize("CUSTOM_LOAD", new Set());
+        const active = state.events.filter(e => e.status === "COMPLETED" || e.status === "SCHEDULED");
+        state.baseline = { active: active.length, attendance: active.reduce((s, e) => s + e.expected_attendance, 0) };
+        render();
+        toggleCustomModal();
+      } catch (err) {
+        alert("Invalid JSON: " + err.message);
+      }
     }
 
     function simulateTwoVenuesClose() {
@@ -582,7 +812,7 @@
     }
 
     function showTab(name, btn) {
-      ["schedule", "changelog", "resources"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== name));
+      ["matrix", "schedule", "changelog", "resources"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== name));
       document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
     }
@@ -598,6 +828,9 @@
     function resetFestival() {
       state = buildDefaultFestival();
       reoptimize("INITIAL_PLAN", new Set());
+      const active = state.events.filter(e => e.status === "COMPLETED" || e.status === "SCHEDULED");
+      state.baseline = { active: active.length, attendance: active.reduce((s, e) => s + e.expected_attendance, 0) };
+      document.getElementById("nl-status").classList.add("hidden");
       render();
     }
 

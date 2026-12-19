@@ -3,14 +3,15 @@ from engine.crisis_manager import CrisisManager
 
 
 class TestCrisisManager(unittest.TestCase):
-    def test_initial_feasible_plan(self):
+    def test_initial_feasible_plan_and_volunteer_balancing(self):
         cm = CrisisManager()
         snap = cm.snapshot()
         self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
         self.assertEqual(snap["completed_events_count"], 6)
-        self.assertGreaterEqual(snap["active_events_count"], 24)
+        self.assertEqual(snap["active_events_count"], 30)
         self.assertLessEqual(snap["total_spend"], 500000)
-        self.assertEqual(snap["budget_total"], 500000)
+        # Load-balanced volunteer assignment should leave far fewer unassigned volunteers
+        self.assertLessEqual(snap["unassigned_volunteers_count"], 5)
 
     def test_two_venues_close_preserves_completed_and_repacks(self):
         cm = CrisisManager()
@@ -23,14 +24,12 @@ class TestCrisisManager(unittest.TestCase):
         snap = cm.apply_disruption("VENUE_CLOSE", target="V02")
 
         self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
-        # COMPLETED events must never move
         after_completed = {
             e["id"]: (e["slot"], e["venue_id"])
             for e in snap["schedule"]
             if e["status"] == "COMPLETED"
         }
         self.assertEqual(initial_completed, after_completed)
-        # Upcoming events must not be in closed V01 or V02
         for e in snap["schedule"]:
             if e["status"] == "SCHEDULED":
                 self.assertNotIn(e["venue_id"], ("V01", "V02"))
@@ -48,6 +47,17 @@ class TestCrisisManager(unittest.TestCase):
         self.assertEqual(snap2["budget_total"], 250000)
         self.assertLessEqual(snap2["total_spend"], 250000)
         self.assertGreaterEqual(snap2["remaining_funds"], 0)
+
+    def test_natural_language_crisis_parser(self):
+        cm = CrisisManager()
+        snap = cm.apply_natural_disruption(
+            "Main Auditorium and V02 closed, E13 speaker cancelled, sponsor cut 1.2L, drop 5 volunteers"
+        )
+        self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
+        self.assertEqual(snap["budget_total"], 380000)
+        self.assertEqual(snap["step"], 5)
+        closed_ids = {v["id"] for v in snap["venues"] if not v["open"]}
+        self.assertEqual(closed_ids, {"V01", "V02"})
 
     def test_cannot_cancel_completed_event(self):
         cm = CrisisManager()

@@ -16,3 +16,6 @@
 
 ## 3. Live Interactive UI Prompt
 > "Build a self-contained static web simulator (`web/index.html`) running the exact same deterministic solver in the browser with live KPI cards, 0-violation invariant badge, one-click 'Close 2 Major Venues' and 'Full Compound Crisis' demos, Schedule table, Change Log & Impact diff view, and JSON export."
+
+## 4. Optimization & UX Upgrade Prompt (Iteration 2)
+> "Add (1) a swap/displacement rescue pass to save large-capacity events when major venues close, (2) volunteer shift-load balancing across all 50 staff while protecting COMPLETED event assignments from VOLUNTEER_DROP, (3) a natural-language crisis parser (`Main Auditorium and V02 closed, sponsor cut 1.2L`), and (4) a 5×10 Timetable Matrix + Before/After retention banner + custom JSON loader."
