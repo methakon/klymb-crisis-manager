@@ -25,3 +25,6 @@
 
 ## 6. Priority-Dominance, ≥50% Retention & Test Suite Prompt (Iteration 4)
 > "Fix `E25` (P10) vs `E20` (P9) ordering using priority-dominance + largest-attendance-first tie-break so both P10 events are saved in Tier 1. Add `events_saved_50pct` (`≥50%` retention), a Tent Rent Trade-Off table (`₹5k–₹25k/slot` with `₹25k` reserve), rubric-mapped `README.md`, and 9 unit tests covering SHA-256 determinism, cascading disruptions, exact budget equality, reserve enforcement, and `COMPLETED` rejection."
+
+## 7. React 18 + Vite Migration & Figma Responsive Alignment (Iteration 5)
+> "Migrate the web frontend to React 18 + Vite (`web/src/App.jsx`, `web/src/solver/crisisManager.js`, `web/src/styles.css`) preserving 100% parity with the Python solver. Align layout, KPI cards, 2×2 tinted Before/After impact tiles, and all 6 responsive breakpoints (`1440px`, `1280px`, `1024px`, `768px`, `390px`, `320px`) with the Figma Operations Command Console (`figctl` node `2:2` / `2:13` / `2:1990`)."
