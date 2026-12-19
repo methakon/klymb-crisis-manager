@@ -197,12 +197,14 @@ class TestCrisisManager(unittest.TestCase):
 
     def test_web_ui_constants_and_parity(self):
         import pathlib
-        html = pathlib.Path(__file__).resolve().parents[1].joinpath("web/index.html").read_text()
-        self.assertIn("MIN_VIABLE_FRAC = 0.35", html)
-        self.assertIn("TENT_CAP = 1200", html)
-        self.assertIn("TENT_COST = 15000", html)
-        self.assertIn("maxTentSlots", html)
-        self.assertIn("tent-curve-body", html)
+        root = pathlib.Path(__file__).resolve().parents[1]
+        solver_js = root.joinpath("web/src/solver/crisisManager.js").read_text()
+        app_jsx = root.joinpath("web/src/App.jsx").read_text()
+        self.assertIn("MIN_VIABLE_FRAC = 0.35", solver_js)
+        self.assertIn("TENT_CAP = 1200", solver_js)
+        self.assertIn("TENT_COST = 15000", solver_js)
+        self.assertIn("maxTentSlots", solver_js)
+        self.assertIn("tent-curve-body", app_jsx)
 
     def test_order_independence_v01_v02_at_default_floor(self):
         def metrics(cm):
