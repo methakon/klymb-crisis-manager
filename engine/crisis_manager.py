@@ -562,6 +562,10 @@ class CrisisManager:
             if target not in self.venues:
                 raise ValueError(f"Unknown venue: {target}")
             self.venues[target].open = False
+        elif kind == "VENUE_REOPEN":
+            if target not in self.venues:
+                raise ValueError(f"Unknown venue: {target}")
+            self.venues[target].open = True
         elif kind == "SPEAKER_CANCEL":
             if target not in self.events:
                 raise ValueError(f"Unknown event: {target}")
@@ -690,6 +694,25 @@ class CrisisManager:
         attendance_saved = sum(e.retained_attendance for e in active)
         events_saved_50pct = sum(1 for e in active if e.retained_attendance >= 0.5 * e.expected_attendance)
         skill_mismatches = sum(e.skill_mismatches for e in active)
+        priority_sum = sum(e.priority * (e.retained_attendance / max(1, e.expected_attendance)) for e in active)
+        cost_per_attendee = round(total_spend / max(1, attendance_saved), 2)
+        value_per_1k = round((priority_sum * 1000.0) / max(1, total_spend), 4)
+
+        vol_counts = {vid: 0 for vid in self.volunteers}
+        for e in active:
+            for vid in e.volunteer_ids:
+                if vid in vol_counts:
+                    vol_counts[vid] += 1
+        n_vols = max(1, len(vol_counts))
+        avg_shifts = round(sum(vol_counts.values()) / n_vols, 2)
+        std_shifts = round((sum((c - avg_shifts) ** 2 for c in vol_counts.values()) / n_vols) ** 0.5, 2)
+
+        util_ratios = [
+            e.retained_attendance / max(1, self.venues[e.venue_id].capacity)
+            for e in active if e.venue_id
+        ]
+        avg_venue_util_pct = round(100.0 * sum(util_ratios) / max(1, len(util_ratios)), 1)
+        events_touched = len({c.event_id for c in self.change_log})
         invariants = self.verify_invariants()
 
         return {
@@ -699,8 +722,14 @@ class CrisisManager:
             "budget_total": self.budget_total,
             "total_spend": total_spend,
             "remaining_funds": self.budget_total - total_spend,
+            "cost_per_retained_attendee": cost_per_attendee,
+            "priority_value_per_1k_inr": value_per_1k,
             "active_events_count": len(active),
             "events_saved_50pct": events_saved_50pct,
+            "events_touched": events_touched,
+            "avg_shifts_per_volunteer": avg_shifts,
+            "std_shifts_per_volunteer": std_shifts,
+            "avg_venue_utilization_pct": avg_venue_util_pct,
             "completed_events_count": sum(1 for e in active if e.status == "COMPLETED"),
             "scheduled_events_count": sum(1 for e in active if e.status == "SCHEDULED"),
             "reduced_events_count": sum(1 for e in active if e.status == "SCHEDULED_REDUCED"),

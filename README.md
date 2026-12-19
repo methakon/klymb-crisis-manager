@@ -29,3 +29,20 @@ All modes strictly enforce `retained_attendance <= venue.capacity` (capped-entry
 ```bash
 python3 -m unittest -v tests/test_crisis_manager.py
 ```
+
+## All-Disruptions Benchmark (Tier 1 `strict_capped`)
+Generated via `python3 scripts/benchmark_all_disruptions.py`:
+
+| Scenario | Saved | ≥50% | Attendance | Spend | ₹/Attendee | Venue Util | Vol Shifts (avg±std) | Idle Vols | Skill MM | Touched |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline (No Disruption) | 30/30 | 30/30 | 13,785 | ₹432,000 | ₹31.34 | 89.6% | 1.62±0.52 | 0 | 1 | 0/24 |
+| Two Venues Close (V01 + V02) | 30/30 | 26/30 | 11,215 | ₹404,000 | ₹36.02 | 92.7% | 1.62±0.63 | 0 | 1 | 7/24 |
+| Speaker Cancel (E13) | 29/30 | 29/30 | 12,885 | ₹409,000 | ₹31.74 | 89.6% | 1.56±0.54 | 0 | 1 | 1/24 |
+| Sponsor Withdraw (₹1,20,000) | 23/30 | 23/30 | 12,195 | ₹378,000 | ₹31.0 | 90.9% | 1.34±0.68 | 6 | 1 | 7/24 |
+| Volunteer Drop (15 Staff) | 30/30 | 30/30 | 13,785 | ₹433,500 | ₹31.45 | 88.8% | 2.31±0.67 | 0 | 1 | 5/24 |
+| Full Compound Crisis | 28/30 | 26/30 | 10,615 | ₹370,000 | ₹34.86 | 92.1% | 1.76±0.48 | 0 | 1 | 7/24 |
+
+## Limitations & Assumptions
+- **Refundable venue setup fees:** Cancelled events release 100% of their venue setup fee; non-refundable deposits would reduce remaining headroom.
+- **Overflow Tent (`V11`) is opt-in:** Disabled by default (`strict_capped` uses only the 10 original venues); enabled explicitly in Tier 2 (`recovery_tent`).
+- **Heuristic vs. MILP/CP-SAT:** Solutions are deterministic best-found via priority-dominant packing + 1-swap relocation + partial-tent search, not a formal CP-SAT optimality proof.

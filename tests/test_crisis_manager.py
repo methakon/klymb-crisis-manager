@@ -156,6 +156,54 @@ class TestCrisisManager(unittest.TestCase):
         with self.assertRaises(ValueError):
             cm.apply_disruption("SPEAKER_CANCEL", target="E01")
 
+    def test_venue_reopen_duplicate_and_zero_budget_partial_plan(self):
+        cm = CrisisManager(mode="strict_capped")
+        cm.apply_disruption("VENUE_CLOSE", target="V01")
+        # Duplicate close is idempotent
+        s_dup = cm.apply_disruption("VENUE_CLOSE", target="V01")
+        self.assertTrue(s_dup["invariants_ok"])
+        # Reopening V01 restores capacity
+        s_reopen = cm.apply_disruption("VENUE_REOPEN", target="V01")
+        self.assertTrue(s_reopen["invariants_ok"])
+        self.assertEqual(s_reopen["attendance_saved"], 13785)
+        # Severe budget collapse (90k left, 82.5k already spent on COMPLETED events)
+        s_tight = cm.apply_disruption("SPONSOR_WITHDRAW", amount=410000)
+        self.assertTrue(s_tight["invariants_ok"], s_tight["invariant_errors"])
+        self.assertLessEqual(s_tight["total_spend"], 90000)
+
+    def test_random_disruption_sequence_stress(self):
+        import random
+        rng = random.Random(42)
+        for _ in range(5):
+            cm = CrisisManager(mode="strict_capped")
+            for _step in range(rng.randint(3, 7)):
+                choice = rng.choice(["VENUE_CLOSE", "SPEAKER_CANCEL", "SPONSOR_WITHDRAW", "VOLUNTEER_DROP"])
+                if choice == "VENUE_CLOSE":
+                    open_v = [v["id"] for v in cm.snapshot()["venues"] if v["open"]]
+                    if open_v:
+                        snap = cm.apply_disruption("VENUE_CLOSE", target=rng.choice(open_v))
+                        self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
+                elif choice == "SPEAKER_CANCEL":
+                    sched = [e["id"] for e in cm.snapshot()["schedule"] if e["status"] in ("SCHEDULED", "SCHEDULED_REDUCED")]
+                    if sched:
+                        snap = cm.apply_disruption("SPEAKER_CANCEL", target=rng.choice(sched))
+                        self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
+                elif choice == "SPONSOR_WITHDRAW":
+                    snap = cm.apply_disruption("SPONSOR_WITHDRAW", amount=rng.choice([10000, 25000, 50000]))
+                    self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
+                else:
+                    snap = cm.apply_disruption("VOLUNTEER_DROP", amount=rng.randint(1, 4))
+                    self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
+
+    def test_web_ui_constants_and_parity(self):
+        import pathlib
+        html = pathlib.Path(__file__).resolve().parents[1].joinpath("web/index.html").read_text()
+        self.assertIn("MIN_VIABLE_FRAC = 0.35", html)
+        self.assertIn("TENT_CAP = 1200", html)
+        self.assertIn("TENT_COST = 15000", html)
+        self.assertIn("maxTentSlots", html)
+        self.assertIn("tent-curve-body", html)
+
 
 if __name__ == "__main__":
     unittest.main()
