@@ -92,6 +92,24 @@
       margin-bottom: 18px;
     }
     .controls h2 { margin: 0 0 12px; font-size: 1rem; }
+    .mode-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      align-items: center;
+    }
+    .mode-btn {
+      width: auto;
+      padding: 7px 13px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+    .mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .nl-bar {
       display: flex;
       gap: 8px;
@@ -153,6 +171,7 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       overflow-x: auto;
+      margin-bottom: 18px;
     }
     table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
     th, td { padding: 9px 11px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -192,7 +211,7 @@
       <div class="kpi">
         <div class="label">Events Saved / Active</div>
         <div class="val" id="kpi-events">30 / 30</div>
-        <div class="sub" id="kpi-events-sub">6 COMPLETED (fixed) · 24 SCHEDULED</div>
+        <div class="sub" id="kpi-events-sub">6 COMPLETED · 24 SCHEDULED</div>
       </div>
       <div class="kpi">
         <div class="label">Total Spend / Budget</div>
@@ -200,14 +219,14 @@
         <div class="sub" id="kpi-budget-sub">Remaining: ₹68,000 of ₹5,00,000</div>
       </div>
       <div class="kpi">
-        <div class="label">Attendance Saved</div>
+        <div class="label">Attendance Retained</div>
         <div class="val" id="kpi-attendance">13,785</div>
-        <div class="sub">Total expected footfall across active events</div>
+        <div class="sub" id="kpi-attendance-sub">100.0% of baseline capacity</div>
       </div>
       <div class="kpi">
         <div class="label">Volunteers Assigned</div>
-        <div class="val" id="kpi-vols">48 / 50</div>
-        <div class="sub" id="kpi-vols-sub">2 unassigned volunteers</div>
+        <div class="val" id="kpi-vols">49 / 50</div>
+        <div class="sub" id="kpi-vols-sub">1 unassigned · 1 skill mismatch</div>
       </div>
       <div class="kpi">
         <div class="label">Disruptions Processed</div>
@@ -229,6 +248,13 @@
     </section>
 
     <section class="controls">
+      <div class="mode-bar">
+        <span style="font-size:0.82rem; color:var(--muted); font-weight:600;">Recovery Policy Tier:</span>
+        <button class="mode-btn" id="mode-hard_cap" onclick="setMode('hard_cap')">Tier 0: Cancel-Only (Hard Cap)</button>
+        <button class="mode-btn active" id="mode-strict_capped" onclick="setMode('strict_capped')">Tier 1: Strict Capped-Entry (Default, min 35%)</button>
+        <button class="mode-btn" id="mode-recovery_tent" onclick="setMode('recovery_tent')">Tier 2: Overflow Tent V11 (1,200 cap @ ₹15k/slot)</button>
+      </div>
+
       <h2>Inject Live Disruption (Natural Language or Structured)</h2>
       <div class="nl-bar">
         <input id="nl-input" type="text" placeholder='Try: "Main Auditorium and V02 closed, E13 speaker cancelled, sponsor cut 1.2L, drop 5 volunteers"' />
@@ -263,8 +289,23 @@
       </div>
     </section>
 
+    <section class="panel">
+      <div style="padding:12px 14px; border-bottom:1px solid var(--border); font-weight:600; font-size:0.9rem;">
+        Live 3-Tier Benchmark Comparison (Current Disruption Sequence)
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Recovery Tier</th><th>Events Saved</th><th>Attendance Retained</th>
+            <th>Total Spend</th><th>Remaining Funds</th><th>Skill Mismatches</th><th>Unassigned Vols</th>
+          </tr>
+        </thead>
+        <tbody id="benchmark-body"></tbody>
+      </table>
+    </section>
+
     <div class="tabs">
-      <button class="tab active" onclick="showTab('matrix', this)">Timetable Matrix (5×10)</button>
+      <button class="tab active" onclick="showTab('matrix', this)">Timetable Matrix</button>
       <button class="tab" onclick="showTab('schedule', this)">Event List (30)</button>
       <button class="tab" onclick="showTab('changelog', this)">Change Log &amp; Impact</button>
       <button class="tab" onclick="showTab('resources', this)">Venues &amp; Volunteers</button>
@@ -282,7 +323,7 @@
         <thead>
           <tr>
             <th>ID</th><th>Event</th><th>Slot</th><th>Venue</th><th>Status</th>
-            <th>Priority</th><th>Attendance</th><th>Volunteers</th><th>Total Cost</th>
+            <th>Priority</th><th>Retained / Expected</th><th>Volunteers</th><th>Total Cost</th>
           </tr>
         </thead>
         <tbody id="schedule-body"></tbody>
@@ -302,7 +343,7 @@
     </section>
 
     <section id="tab-resources" class="panel hidden" style="padding:16px;">
-      <h3 style="margin-top:0;">Venues (10)</h3>
+      <h3 style="margin-top:0;">Venues</h3>
       <table style="margin-bottom:20px;">
         <thead><tr><th>ID</th><th>Name</th><th>Capacity</th><th>Setup Cost</th><th>Status</th></tr></thead>
         <tbody id="venues-body"></tbody>
@@ -320,19 +361,22 @@
       "S4 (16:30-18:30)",
       "S5 (19:00-21:00)"
     ];
+    const MIN_VIABLE_FRAC = 0.35;
+    const TENT_CAP = 1200;
+    const TENT_COST = 15000;
 
-    function buildDefaultFestival() {
+    function buildDefaultFestival(mode = "strict_capped") {
       const venues = [
-        { id: "V01", name: "Main Auditorium", capacity: 1200, cost: 12000, open: true },
-        { id: "V02", name: "Open Air Amphitheatre", capacity: 1000, cost: 10000, open: true },
-        { id: "V03", name: "Innovation Hall", capacity: 450, cost: 6000, open: true },
-        { id: "V04", name: "CS Seminar Complex", capacity: 300, cost: 4000, open: true },
-        { id: "V05", name: "Robotics Arena", capacity: 350, cost: 5000, open: true },
-        { id: "V06", name: "Fine Arts Pavilion", capacity: 250, cost: 3000, open: true },
-        { id: "V07", name: "Sports Quad", capacity: 800, cost: 7000, open: true },
-        { id: "V08", name: "Lecture Theatre A", capacity: 200, cost: 2000, open: true },
-        { id: "V09", name: "Lecture Theatre B", capacity: 200, cost: 2000, open: true },
-        { id: "V10", name: "Media & Gaming Lab", capacity: 180, cost: 2500, open: true },
+        { id: "V01", name: "Main Auditorium", capacity: 1200, cost: 12000, open: true, is_overflow: false },
+        { id: "V02", name: "Open Air Amphitheatre", capacity: 1000, cost: 10000, open: true, is_overflow: false },
+        { id: "V03", name: "Innovation Hall", capacity: 450, cost: 6000, open: true, is_overflow: false },
+        { id: "V04", name: "CS Seminar Complex", capacity: 300, cost: 4000, open: true, is_overflow: false },
+        { id: "V05", name: "Robotics Arena", capacity: 350, cost: 5000, open: true, is_overflow: false },
+        { id: "V06", name: "Fine Arts Pavilion", capacity: 250, cost: 3000, open: true, is_overflow: false },
+        { id: "V07", name: "Sports Quad", capacity: 800, cost: 7000, open: true, is_overflow: false },
+        { id: "V08", name: "Lecture Theatre A", capacity: 200, cost: 2000, open: true, is_overflow: false },
+        { id: "V09", name: "Lecture Theatre B", capacity: 200, cost: 2000, open: true, is_overflow: false },
+        { id: "V10", name: "Media & Gaming Lab", capacity: 180, cost: 2500, open: true, is_overflow: false },
       ];
       const skills = ["stage", "av", "tech", "crowd", "logistics"];
       const volunteers = [];
@@ -379,177 +423,257 @@
       ].map(r => ({
         id: r[0], title: r[1], priority: r[2], expected_attendance: r[3],
         cost: r[4], required_volunteers: r[5], required_skill: r[6],
-        preferred_slot: r[7], status: r[8], slot: null, venue_id: null, volunteer_ids: []
+        preferred_slot: r[7], status: r[8], slot: null, venue_id: null,
+        volunteer_ids: [], retained_attendance: 0, skill_mismatches: 0
       }));
-      return { budget_total: 500000, venues, volunteers, events: rawEvents, step: 0, change_log: [], baseline: null };
+      return {
+        budget_total: 500000, mode, venues, volunteers, events: rawEvents,
+        step: 0, change_log: [], disruption_history: [], baseline: null
+      };
     }
 
     let state;
 
-    function findVolunteers(slot, count, skill, busyMap, volLoad) {
+    function findVolunteers(st, slot, count, skill, busyMap, volLoad, strictSkill) {
       if (!busyMap[slot]) busyMap[slot] = new Set();
       const busy = busyMap[slot];
-      const candidates = state.volunteers
-        .filter(v => v.available_slots.includes(slot) && !busy.has(v.id))
+      const candidates = st.volunteers
+        .filter(v => v.available_slots.includes(slot) && !busy.has(v.id) && (!strictSkill || v.skill === skill))
         .sort((a, b) =>
           ((a.skill === skill ? 0 : 1) - (b.skill === skill ? 0 : 1)) ||
           ((volLoad[a.id] || 0) - (volLoad[b.id] || 0)) ||
           a.id.localeCompare(b.id)
         );
       if (candidates.length < count) return null;
-      return candidates.slice(0, count).map(v => v.id);
+      const chosen = candidates.slice(0, count);
+      const mm = chosen.filter(v => v.skill !== skill).length;
+      return { ids: chosen.map(v => v.id), mm };
     }
 
-    function reoptimize(label, cancelledSet) {
+    function ensureTent(st) {
+      let tent = st.venues.find(v => v.id === "V11");
+      if (st.mode === "recovery_tent") {
+        if (!tent) {
+          st.venues.push({ id: "V11", name: "Emergency Overflow Marquee", capacity: TENT_CAP, cost: TENT_COST, open: true, is_overflow: true });
+        } else {
+          tent.open = true; tent.capacity = TENT_CAP; tent.cost = TENT_COST;
+        }
+      } else if (tent) {
+        tent.open = false;
+      }
+    }
+
+    function reoptimize(st, label, cancelledSet) {
+      ensureTent(st);
       const prev = {};
-      state.events.forEach(e => { prev[e.id] = { status: e.status, slot: e.slot, venue_id: e.venue_id }; });
+      st.events.forEach(e => { prev[e.id] = { status: e.status, slot: e.slot, venue_id: e.venue_id, ret: e.retained_attendance }; });
 
       const usedSlots = {};
       const busyVols = {};
       const volLoad = {};
-      state.volunteers.forEach(v => { volLoad[v.id] = 0; });
+      st.volunteers.forEach(v => { volLoad[v.id] = 0; });
+      const volById = Object.fromEntries(st.volunteers.map(v => [v.id, v]));
+      const venueById = Object.fromEntries(st.venues.map(v => [v.id, v]));
+      const eventById = Object.fromEntries(st.events.map(e => [e.id, e]));
       let spend = 0;
-      const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
 
-      // 1. Lock COMPLETED events
-      state.events.filter(e => e.status === "COMPLETED").sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
+      // 1. Lock COMPLETED
+      st.events.filter(e => e.status === "COMPLETED").sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
         if (ev.slot === null) ev.slot = ev.preferred_slot;
         if (!ev.venue_id) {
-          const fit = state.venues
-            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots[`${ev.slot}|${v.id}`])
+          const fit = st.venues
+            .filter(v => !v.is_overflow && v.capacity >= ev.expected_attendance && !usedSlots[`${ev.slot}|${v.id}`])
             .sort((a,b) => (a.capacity - b.capacity) || (a.cost - b.cost));
           ev.venue_id = fit[0].id;
         }
+        ev.retained_attendance = Math.min(ev.expected_attendance, venueById[ev.venue_id].capacity);
         usedSlots[`${ev.slot}|${ev.venue_id}`] = ev.id;
         if (!ev.volunteer_ids.length) {
-          ev.volunteer_ids = findVolunteers(ev.slot, ev.required_volunteers, ev.required_skill, busyVols, volLoad) || [];
+          const f = findVolunteers(st, ev.slot, ev.required_volunteers, ev.required_skill, busyVols, volLoad, false);
+          if (f) { ev.volunteer_ids = f.ids; ev.skill_mismatches = f.mm; }
+        } else {
+          ev.skill_mismatches = ev.volunteer_ids.filter(id => volById[id]?.skill !== ev.required_skill).length;
         }
         if (!busyVols[ev.slot]) busyVols[ev.slot] = new Set();
         ev.volunteer_ids.forEach(vid => { busyVols[ev.slot].add(vid); volLoad[vid] = (volLoad[vid] || 0) + 1; });
         spend += ev.cost + venueById[ev.venue_id].cost;
       });
 
-      // 2. Re-pack UPCOMING / SCHEDULED events
+      // 2. Prepare UPCOMING
       const upcoming = [];
-      state.events.forEach(ev => {
+      st.events.forEach(ev => {
         if (ev.status === "COMPLETED") return;
         if (cancelledSet.has(ev.id) || ev.status === "CANCELLED") {
-          ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+          ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = []; ev.retained_attendance = 0; ev.skill_mismatches = 0;
           return;
         }
-        ev.status = "UPCOMING"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+        ev.status = "UPCOMING"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = []; ev.retained_attendance = 0; ev.skill_mismatches = 0;
         upcoming.push(ev);
       });
 
       upcoming.sort((a, b) => (b.priority - a.priority) || ((b.expected_attendance / Math.max(1, b.cost)) - (a.expected_attendance / Math.max(1, a.cost))) || a.id.localeCompare(b.id));
-      const openVenues = state.venues.filter(v => v.open);
-      const unplaced = [];
+      const openVenues = st.venues.filter(v => v.open);
+      const allowCapped = st.mode === "strict_capped" || st.mode === "recovery_tent";
 
-      function tryPlace(ev) {
+      function assignEv(ev, s, v, vols, mm) {
+        const ret = Math.min(ev.expected_attendance, v.capacity);
+        ev.status = ret === ev.expected_attendance ? "SCHEDULED" : "SCHEDULED_REDUCED";
+        ev.slot = s; ev.venue_id = v.id; ev.volunteer_ids = vols;
+        ev.retained_attendance = ret; ev.skill_mismatches = mm;
+        usedSlots[`${s}|${v.id}`] = ev.id;
+        vols.forEach(vid => { busyVols[s].add(vid); volLoad[vid] = (volLoad[vid] || 0) + 1; });
+        spend += ev.cost + v.cost;
+      }
+
+      function unassignEv(ev) {
+        const s = ev.slot, vid = ev.venue_id, vols = [...ev.volunteer_ids], mm = ev.skill_mismatches;
+        const v = venueById[vid];
+        delete usedSlots[`${s}|${vid}`];
+        vols.forEach(id => { busyVols[s].delete(id); volLoad[id] -= 1; });
+        spend -= ev.cost + v.cost;
+        ev.status = "UPCOMING"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = []; ev.retained_attendance = 0; ev.skill_mismatches = 0;
+        return { s, v, vols, mm };
+      }
+
+      function tryPlaceFull(ev, strictSkill, forbidden = null) {
         const slotOrder = [0,1,2,3,4].sort((a,b) => (Math.abs(a - ev.preferred_slot) - Math.abs(b - ev.preferred_slot)) || (a - b));
         for (const s of slotOrder) {
-          const vols = findVolunteers(s, ev.required_volunteers, ev.required_skill, busyVols, volLoad);
-          if (!vols) continue;
-          const candidates = openVenues
-            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots[`${s}|${v.id}`] && spend + ev.cost + v.cost <= state.budget_total)
-            .sort((a,b) => ((a.capacity - ev.expected_attendance) - (b.capacity - ev.expected_attendance)) || (a.cost - b.cost));
-          if (!candidates.length) continue;
-          const chosen = candidates[0];
-          ev.status = "SCHEDULED"; ev.slot = s; ev.venue_id = chosen.id; ev.volunteer_ids = vols;
-          usedSlots[`${s}|${chosen.id}`] = ev.id;
-          vols.forEach(vid => { busyVols[s].add(vid); volLoad[vid] = (volLoad[vid] || 0) + 1; });
-          spend += ev.cost + chosen.cost;
-          return true;
+          const f = findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, strictSkill);
+          if (!f) continue;
+          const cands = openVenues
+            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots[`${s}|${v.id}`] && (!forbidden || forbidden !== `${s}|${v.id}`) && spend + ev.cost + v.cost <= st.budget_total)
+            .sort((a,b) => ((a.is_overflow ? 1 : 0) - (b.is_overflow ? 1 : 0)) || ((a.capacity - ev.expected_attendance) - (b.capacity - ev.expected_attendance)) || (a.cost - b.cost));
+          if (cands.length) {
+            assignEv(ev, s, cands[0], f.ids, f.mm);
+            return true;
+          }
         }
         return false;
       }
 
+      let unplaced = [];
       for (const ev of upcoming) {
-        if (!tryPlace(ev)) unplaced.push(ev);
+        if (!tryPlaceFull(ev, true) && !tryPlaceFull(ev, false)) unplaced.push(ev);
       }
 
-      // 3. Swap/Displacement rescue pass
-      const eventById = Object.fromEntries(state.events.map(e => [e.id, e]));
-      for (const ev of unplaced) {
-        let rescued = false;
-        const slotOrder = [0,1,2,3,4].sort((a,b) => (Math.abs(a - ev.preferred_slot) - Math.abs(b - ev.preferred_slot)) || (a - b));
-        for (const s of slotOrder) {
-          const bigVenues = openVenues
-            .filter(v => v.capacity >= ev.expected_attendance && usedSlots[`${s}|${v.id}`])
-            .sort((a,b) => (a.capacity - b.capacity) || (a.cost - b.cost));
-          for (const bv of bigVenues) {
-            const occ = eventById[usedSlots[`${s}|${bv.id}`]];
-            if (!occ || occ.status === "COMPLETED") continue;
-            const oldS = occ.slot, oldV = occ.venue_id, oldVols = [...occ.volunteer_ids];
-            delete usedSlots[`${oldS}|${oldV}`];
-            oldVols.forEach(vid => { busyVols[oldS].delete(vid); volLoad[vid] -= 1; });
-            spend -= occ.cost + bv.cost;
-
-            const volsEv = findVolunteers(s, ev.required_volunteers, ev.required_skill, busyVols, volLoad);
-            if (volsEv && spend + ev.cost + bv.cost <= state.budget_total) {
-              ev.status = "SCHEDULED"; ev.slot = s; ev.venue_id = bv.id; ev.volunteer_ids = volsEv;
-              usedSlots[`${s}|${bv.id}`] = ev.id;
-              volsEv.forEach(vid => { busyVols[s].add(vid); volLoad[vid] += 1; });
-              spend += ev.cost + bv.cost;
-              if (tryPlace(occ)) { rescued = true; break; }
-              delete usedSlots[`${s}|${bv.id}`];
-              volsEv.forEach(vid => { busyVols[s].delete(vid); volLoad[vid] -= 1; });
-              spend -= ev.cost + bv.cost;
-              ev.status = "UPCOMING"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
+      if (allowCapped && unplaced.length) {
+        const still = [];
+        for (const ev of unplaced) {
+          let best = null;
+          const better = (a, b) => {
+            if (!b) return true;
+            for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+            return false;
+          };
+          for (let s = 0; s < 5; s++) {
+            const f = findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, true)
+                   || findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, false);
+            if (!f) continue;
+            for (const v of openVenues) {
+              const ret = Math.min(ev.expected_attendance, v.capacity);
+              if (ret < MIN_VIABLE_FRAC * ev.expected_attendance) continue;
+              if (!usedSlots[`${s}|${v.id}`]) {
+                if (spend + ev.cost + v.cost <= st.budget_total) {
+                  const sc = [ret, -f.mm, -Math.abs(s - ev.preferred_slot), -v.cost];
+                  if (better(sc, best?.sc)) best = { sc, s, v, vols: f.ids, mm: f.mm, reloc: null };
+                }
+              } else {
+                const occ = eventById[usedSlots[`${s}|${v.id}`]];
+                if (!occ || occ.status === "COMPLETED" || occ.priority >= ev.priority) continue;
+                const old = unassignEv(occ);
+                if (tryPlaceFull(occ, true, `${s}|${v.id}`)) {
+                  const f2 = findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, true)
+                          || findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, false);
+                  if (f2 && spend + ev.cost + v.cost <= st.budget_total) {
+                    const sc = [ret, -f2.mm, -Math.abs(s - ev.preferred_slot), -v.cost];
+                    if (better(sc, best?.sc)) best = { sc, s, v, vols: f2.ids, mm: f2.mm, reloc: occ.id };
+                  }
+                  unassignEv(occ);
+                }
+                assignEv(occ, old.s, old.v, old.vols, old.mm);
+              }
             }
-
-            occ.status = "SCHEDULED"; occ.slot = oldS; occ.venue_id = oldV; occ.volunteer_ids = oldVols;
-            usedSlots[`${oldS}|${oldV}`] = occ.id;
-            oldVols.forEach(vid => { busyVols[oldS].add(vid); volLoad[vid] += 1; });
-            spend += occ.cost + bv.cost;
           }
-          if (rescued) break;
+          if (best) {
+            if (best.reloc) {
+              const occ = eventById[best.reloc];
+              unassignEv(occ);
+              tryPlaceFull(occ, true, `${best.s}|${best.v.id}`);
+              const f2 = findVolunteers(st, best.s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, true)
+                      || findVolunteers(st, best.s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, false);
+              assignEv(ev, best.s, best.v, f2.ids, f2.mm);
+            } else {
+              assignEv(ev, best.s, best.v, best.vols, best.mm);
+            }
+          } else {
+            still.push(ev);
+          }
         }
-        if (!rescued) {
-          ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = [];
-        }
+        unplaced = still;
       }
 
-      if (state.step > 0) {
-        state.events.slice().sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
+      unplaced.forEach(ev => {
+        ev.status = "CANCELLED"; ev.slot = null; ev.venue_id = null; ev.volunteer_ids = []; ev.retained_attendance = 0; ev.skill_mismatches = 0;
+      });
+
+      if (st.step > 0) {
+        st.events.slice().sort((a,b) => a.id.localeCompare(b.id)).forEach(ev => {
           const old = prev[ev.id];
           if (old.status === "COMPLETED") return;
           if (old.status !== ev.status || old.slot !== ev.slot || old.venue_id !== ev.venue_id) {
             const oldCost = old.venue_id ? ev.cost + venueById[old.venue_id].cost : 0;
             const newCost = ev.venue_id ? ev.cost + venueById[ev.venue_id].cost : 0;
             let action = ev.status;
-            let detail = `Updated -> ${ev.slot !== null ? SLOTS[ev.slot] : "-"} (${ev.venue_id || "-"})`;
-            let attDelta = 0;
+            let detail = `Placed in ${SLOTS[ev.slot]} (${ev.venue_id})`;
             if (ev.status === "CANCELLED" && old.status !== "CANCELLED") {
               action = "CANCELLED";
               detail = `Removed from ${old.slot !== null ? SLOTS[old.slot] : "unassigned"} / ${old.venue_id || "-"} (${label})`;
-              attDelta = -ev.expected_attendance;
-            } else if (ev.status === "SCHEDULED" && old.status === "SCHEDULED") {
+            } else if (ev.status === "SCHEDULED_REDUCED") {
+              action = "REDUCED";
+              detail = `Capped at ${ev.retained_attendance}/${ev.expected_attendance} in ${SLOTS[ev.slot]} (${ev.venue_id})`;
+            } else if (ev.status === "SCHEDULED" && (old.status === "SCHEDULED" || old.status === "SCHEDULED_REDUCED")) {
               action = "MOVED";
               detail = `${SLOTS[old.slot]} (${old.venue_id}) → ${SLOTS[ev.slot]} (${ev.venue_id})`;
             }
-            state.change_log.unshift({
-              step: state.step, disruption: label, event_id: ev.id,
-              event_title: ev.title, action, detail,
-              budget_delta: newCost - oldCost, attendance_impact: attDelta
+            st.change_log.unshift({
+              step: st.step, disruption: label, event_id: ev.id, event_title: ev.title,
+              action, detail, budget_delta: newCost - oldCost, attendance_impact: ev.retained_attendance - old.ret
             });
           }
         });
       }
     }
 
-    function verifyInvariants() {
+    function applyOpOnState(st, kind, target, amount) {
+      st.step += 1;
+      const cancelled = new Set();
+      if (kind === "VENUE_CLOSE") {
+        const v = st.venues.find(x => x.id === target);
+        if (v) v.open = false;
+      } else if (kind === "SPEAKER_CANCEL") {
+        cancelled.add(target);
+      } else if (kind === "SPONSOR_WITHDRAW") {
+        st.budget_total = Math.max(0, st.budget_total - amount);
+      } else if (kind === "VOLUNTEER_DROP") {
+        const compVols = new Set(st.events.filter(e => e.status === "COMPLETED").flatMap(e => e.volunteer_ids));
+        const dropSet = new Set(st.volunteers.map(v => v.id).filter(id => !compVols.has(id)).sort().reverse().slice(0, amount));
+        st.volunteers = st.volunteers.filter(v => !dropSet.has(v.id));
+      }
+      st.disruption_history.push([kind, target, amount]);
+      reoptimize(st, `${kind}:${target || amount}`, cancelled);
+    }
+
+    function verifyInvariants(st) {
       const errs = [];
-      const roomSlots = new Set();
-      const volSlots = new Set();
-      const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
-      const volById = Object.fromEntries(state.volunteers.map(v => [v.id, v]));
+      const roomSlots = new Set(), volSlots = new Set();
+      const venueById = Object.fromEntries(st.venues.map(v => [v.id, v]));
+      const volById = Object.fromEntries(st.volunteers.map(v => [v.id, v]));
       let spend = 0;
-      for (const ev of state.events) {
-        if (ev.status === "COMPLETED" || ev.status === "SCHEDULED") {
+      for (const ev of st.events) {
+        if (["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(ev.status)) {
           const v = venueById[ev.venue_id];
-          if (!v || (ev.status === "SCHEDULED" && !v.open)) errs.push(`${ev.id} in closed venue`);
-          if (v && v.capacity < ev.expected_attendance) errs.push(`${ev.id} over capacity`);
+          if (!v || (ev.status !== "COMPLETED" && !v.open)) errs.push(`${ev.id} in closed venue`);
+          if (v && ev.retained_attendance > v.capacity) errs.push(`${ev.id} retained > capacity`);
           if (roomSlots.has(`${ev.slot}|${ev.venue_id}`)) errs.push(`Double-booked ${ev.venue_id}`);
           roomSlots.add(`${ev.slot}|${ev.venue_id}`);
           if (ev.volunteer_ids.length < ev.required_volunteers) errs.push(`${ev.id} understaffed`);
@@ -561,28 +685,56 @@
           spend += ev.cost + v.cost;
         }
       }
-      if (spend > state.budget_total) errs.push(`Budget exceeded: ${spend} > ${state.budget_total}`);
+      if (spend > st.budget_total) errs.push(`Budget exceeded: ${spend} > ${st.budget_total}`);
       return errs;
+    }
+
+    function computeBenchmark() {
+      const tiers = [
+        ["hard_cap", "Tier 0: Cancel-Only (Hard Cap)"],
+        ["strict_capped", "Tier 1: Strict Capped-Entry (Default)"],
+        ["recovery_tent", "Tier 2: Recovery Overflow Tent (V11)"],
+      ];
+      return tiers.map(([mode, label]) => {
+        const sim = buildDefaultFestival(mode);
+        reoptimize(sim, "INITIAL_PLAN", new Set());
+        state.disruption_history.forEach(([k, t, a]) => applyOpOnState(sim, k, t, a));
+        const vById = Object.fromEntries(sim.venues.map(v => [v.id, v]));
+        const act = sim.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
+        const spend = act.reduce((s, e) => s + e.cost + vById[e.venue_id].cost, 0);
+        const ret = act.reduce((s, e) => s + e.retained_attendance, 0);
+        const mm = act.reduce((s, e) => s + e.skill_mismatches, 0);
+        const assg = new Set(act.flatMap(e => e.volunteer_ids));
+        return { mode, label, saved: act.length, total: sim.events.length, ret, spend, rem: sim.budget_total - spend, mm, unassg: sim.volunteers.length - assg.size };
+      });
     }
 
     function render() {
       const venueById = Object.fromEntries(state.venues.map(v => [v.id, v]));
-      const active = state.events.filter(e => e.status === "COMPLETED" || e.status === "SCHEDULED");
+      const active = state.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
       const completedCount = active.filter(e => e.status === "COMPLETED").length;
-      const scheduledCount = active.filter(e => e.status === "SCHEDULED").length;
+      const reducedCount = active.filter(e => e.status === "SCHEDULED_REDUCED").length;
+      const fullCount = active.filter(e => e.status === "SCHEDULED").length;
       const spend = active.reduce((s, e) => s + e.cost + venueById[e.venue_id].cost, 0);
-      const attendance = active.reduce((s, e) => s + e.expected_attendance, 0);
+      const attendance = active.reduce((s, e) => s + e.retained_attendance, 0);
+      const mismatches = active.reduce((s, e) => s + e.skill_mismatches, 0);
       const assigned = new Set(active.flatMap(e => e.volunteer_ids));
       const unassigned = state.volunteers.filter(v => !assigned.has(v.id));
-      const inv = verifyInvariants();
+      const inv = verifyInvariants(state);
+
+      ["hard_cap", "strict_capped", "recovery_tent"].forEach(m => {
+        document.getElementById(`mode-${m}`).classList.toggle("active", state.mode === m);
+      });
 
       document.getElementById("kpi-events").textContent = `${active.length} / ${state.events.length}`;
-      document.getElementById("kpi-events-sub").textContent = `${completedCount} COMPLETED (fixed) · ${scheduledCount} SCHEDULED · ${state.events.length - active.length} CANCELLED`;
+      document.getElementById("kpi-events-sub").textContent = `${completedCount} COMPLETED · ${fullCount} FULL · ${reducedCount} CAPPED · ${state.events.length - active.length} CANCELLED`;
       document.getElementById("kpi-spend").textContent = `₹${spend.toLocaleString("en-IN")}`;
       document.getElementById("kpi-budget-sub").textContent = `Remaining: ₹${(state.budget_total - spend).toLocaleString("en-IN")} of ₹${state.budget_total.toLocaleString("en-IN")}`;
       document.getElementById("kpi-attendance").textContent = attendance.toLocaleString("en-IN");
+      const baseAtt = state.baseline ? state.baseline.attendance : attendance;
+      document.getElementById("kpi-attendance-sub").textContent = `${((attendance / Math.max(1, baseAtt)) * 100).toFixed(1)}% of baseline (${baseAtt.toLocaleString("en-IN")})`;
       document.getElementById("kpi-vols").textContent = `${assigned.size} / ${state.volunteers.length}`;
-      document.getElementById("kpi-vols-sub").textContent = `${unassigned.length} unassigned volunteers`;
+      document.getElementById("kpi-vols-sub").textContent = `${unassigned.length} unassigned · ${mismatches} skill mismatch${mismatches === 1 ? "" : "es"}`;
       document.getElementById("kpi-step").textContent = state.step;
       document.getElementById("kpi-venues-sub").textContent = `${state.venues.filter(v => v.open).length} / ${state.venues.length} venues open`;
 
@@ -592,10 +744,10 @@
         const attPct = ((attendance / Math.max(1, state.baseline.attendance)) * 100).toFixed(1);
         banner.classList.remove("hidden");
         banner.innerHTML = `
-          <strong>Before vs. After Disruption:</strong>
+          <strong>Before vs. After (${state.mode}):</strong>
           <span>Events Saved: <strong>${active.length}/${state.baseline.active} (${evPct}%)</strong></span>
           <span>Attendance Retained: <strong>${attendance.toLocaleString("en-IN")}/${state.baseline.attendance.toLocaleString("en-IN")} (${attPct}%)</strong></span>
-          <span>Moved Events: <strong>${state.change_log.filter(c => c.action === "MOVED").length}</strong></span>
+          <span>Capped-Entry: <strong>${reducedCount}</strong></span>
           <span>Cancelled: <strong>${state.events.length - active.length}</strong></span>
         `;
       } else {
@@ -606,38 +758,53 @@
       badge.className = `badge ${inv.length ? "bad" : "ok"}`;
       badge.textContent = inv.length ? `✖ ${inv.length} Violations` : "● 0 Invariant Violations";
 
+      // Benchmark table
+      const rows = computeBenchmark();
+      document.getElementById("benchmark-body").innerHTML = rows.map(r => {
+        const activeMark = r.mode === state.mode ? ' <span class="badge ok">ACTIVE</span>' : "";
+        return `<tr>
+          <td><strong>${r.label}</strong>${activeMark}</td>
+          <td>${r.saved} / ${r.total}</td>
+          <td>${r.ret.toLocaleString("en-IN")} (${((r.ret / 13785) * 100).toFixed(1)}%)</td>
+          <td>₹${r.spend.toLocaleString("en-IN")}</td>
+          <td>₹${r.rem.toLocaleString("en-IN")}</td>
+          <td>${r.mm}</td>
+          <td>${r.unassg}</td>
+        </tr>`;
+      }).join("");
+
       document.getElementById("venue-select").innerHTML = state.venues
-        .filter(v => v.open)
+        .filter(v => v.open && !v.is_overflow)
         .map(v => `<option value="${v.id}">${v.id} — ${v.name} (Cap ${v.capacity})</option>`).join("");
       document.getElementById("event-select").innerHTML = state.events
-        .filter(e => e.status === "SCHEDULED")
+        .filter(e => e.status === "SCHEDULED" || e.status === "SCHEDULED_REDUCED")
         .map(e => `<option value="${e.id}">${e.id} — ${e.title}</option>`).join("");
 
-      // Matrix View (5 slots x 10 venues)
-      const movedSet = new Set(state.change_log.filter(c => c.action === "MOVED").map(c => c.event_id));
-      document.getElementById("matrix-head").innerHTML = `<tr><th>Slot</th>${state.venues.map(v =>
+      const movedSet = new Set(state.change_log.filter(c => c.action === "MOVED" || c.action === "REDUCED").map(c => c.event_id));
+      const visibleVenues = state.venues.filter(v => !v.is_overflow || v.open);
+      document.getElementById("matrix-head").innerHTML = `<tr><th>Slot</th>${visibleVenues.map(v =>
         `<th class="${v.open ? "" : "closed-col"}">${v.id}<br>${v.name}${v.open ? "" : " (CLOSED)"}</th>`
       ).join("")}</tr>`;
       document.getElementById("matrix-body").innerHTML = SLOTS.map((sname, sIdx) => {
-        const cells = state.venues.map(v => {
+        const cells = visibleVenues.map(v => {
           const ev = active.find(e => e.slot === sIdx && e.venue_id === v.id);
           if (!ev) return `<td class="${v.open ? "" : "closed-col"}" style="color:var(--muted);">—</td>`;
           const cls = ev.status === "COMPLETED" ? "fixed" : (movedSet.has(ev.id) ? "moved" : "");
+          const capText = ev.status === "SCHEDULED_REDUCED" ? `${ev.retained_attendance}/${ev.expected_attendance} (CAPPED)` : `${ev.retained_attendance} pax`;
           return `<td class="${v.open ? "" : "closed-col"}">
             <div class="cell-card ${cls}">
               <div class="mono"><strong>${ev.id}</strong> · P${ev.priority}</div>
               <div>${ev.title}</div>
-              <div style="color:var(--muted); margin-top:2px;">${ev.expected_attendance} pax · ${ev.volunteer_ids.length} vols</div>
+              <div style="color:var(--muted); margin-top:2px;">${capText} · ${ev.volunteer_ids.length} vols</div>
             </div>
           </td>`;
         }).join("");
         return `<tr><td class="mono"><strong>${sname}</strong></td>${cells}</tr>`;
       }).join("");
 
-      // Schedule table
       const sorted = state.events.slice().sort((a,b) => ((a.slot ?? 99) - (b.slot ?? 99)) || a.id.localeCompare(b.id));
       document.getElementById("schedule-body").innerHTML = sorted.map(e => {
-        const cls = e.status === "COMPLETED" ? "fixed" : (e.status === "SCHEDULED" ? "ok" : "bad");
+        const cls = e.status === "COMPLETED" ? "fixed" : (e.status === "SCHEDULED" ? "ok" : (e.status === "SCHEDULED_REDUCED" ? "warn" : "bad"));
         const v = e.venue_id ? venueById[e.venue_id] : null;
         const cost = v ? `₹${(e.cost + v.cost).toLocaleString("en-IN")}` : "—";
         return `<tr>
@@ -647,7 +814,7 @@
           <td>${v ? `${v.id} (${v.name})` : "—"}</td>
           <td><span class="badge ${cls}">${e.status}</span></td>
           <td>P${e.priority}</td>
-          <td>${e.expected_attendance}</td>
+          <td>${e.retained_attendance} / ${e.expected_attendance}</td>
           <td class="mono">${e.volunteer_ids.length ? e.volunteer_ids.join(", ") : "—"}</td>
           <td>${cost}</td>
         </tr>`;
@@ -665,23 +832,27 @@
           </tr>`).join("")
         : `<tr><td colspan="7" style="color:var(--muted);">No disruptions injected yet. Use the controls above to close venues, cancel speakers, or withdraw sponsor funds.</td></tr>`;
 
-      document.getElementById("venues-body").innerHTML = state.venues.map(v => `<tr>
+      document.getElementById("venues-body").innerHTML = visibleVenues.map(v => `<tr>
         <td class="mono">${v.id}</td><td>${v.name}</td><td>${v.capacity}</td>
         <td>₹${v.cost.toLocaleString("en-IN")}</td>
         <td><span class="badge ${v.open ? "ok" : "bad"}">${v.open ? "OPEN" : "CLOSED"}</span></td>
       </tr>`).join("");
       document.getElementById("unassigned-vols").textContent = unassigned.length
         ? unassigned.map(v => `${v.id} (${v.skill})`).join(", ")
-        : "All volunteers assigned.";
+        : "All 50 volunteers assigned.";
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      reoptimize(state, `MODE:${mode}`, new Set());
+      render();
     }
 
     function triggerVenueClose(vid) {
       const target = vid || document.getElementById("venue-select").value;
       const v = state.venues.find(x => x.id === target);
       if (!v || !v.open) return;
-      state.step += 1;
-      v.open = false;
-      reoptimize(`VENUE_CLOSE:${target}`, new Set());
+      applyOpOnState(state, "VENUE_CLOSE", target, 0);
       render();
     }
 
@@ -689,34 +860,19 @@
       const target = eid || document.getElementById("event-select").value;
       const ev = state.events.find(x => x.id === target);
       if (!ev || ev.status === "COMPLETED") return;
-      state.step += 1;
-      reoptimize(`SPEAKER_CANCEL:${target}`, new Set([target]));
+      applyOpOnState(state, "SPEAKER_CANCEL", target, 0);
       render();
     }
 
     function triggerSponsorWithdraw(amt) {
       const amount = amt || parseInt(document.getElementById("sponsor-amt").value || "0", 10);
       if (amount <= 0) return;
-      state.step += 1;
-      state.budget_total = Math.max(0, state.budget_total - amount);
-      reoptimize(`SPONSOR_WITHDRAW:₹${amount.toLocaleString("en-IN")}`, new Set());
+      applyOpOnState(state, "SPONSOR_WITHDRAW", "", amount);
       render();
     }
 
     function triggerVolunteerDrop(n) {
-      state.step += 1;
-      const completedVols = new Set(
-        state.events.filter(e => e.status === "COMPLETED").flatMap(e => e.volunteer_ids)
-      );
-      const droppable = state.volunteers
-        .map(v => v.id)
-        .filter(id => !completedVols.has(id))
-        .sort()
-        .reverse()
-        .slice(0, n);
-      const dropSet = new Set(droppable);
-      state.volunteers = state.volunteers.filter(v => !dropSet.has(v.id));
-      reoptimize(`VOLUNTEER_DROP:${droppable.length}`, new Set());
+      applyOpOnState(state, "VOLUNTEER_DROP", "", n);
       render();
     }
 
@@ -726,10 +882,9 @@
       if (!text) return;
       const lower = text.toLowerCase();
       let applied = [];
-
       if (/close|closed|flood|shut|unavailable|down/.test(lower)) {
         state.venues.forEach(v => {
-          if (new RegExp(`\\b${v.id.toLowerCase()}\\b`).test(lower) || lower.includes(v.name.toLowerCase())) {
+          if (!v.is_overflow && (new RegExp(`\\b${v.id.toLowerCase()}\\b`).test(lower) || lower.includes(v.name.toLowerCase()))) {
             triggerVenueClose(v.id);
             applied.push(`Closed ${v.id}`);
           }
@@ -757,21 +912,14 @@
         triggerVolunteerDrop(n);
         applied.push(`Dropped ${n} volunteers`);
       }
-
       statusEl.classList.remove("hidden");
-      statusEl.textContent = applied.length
-        ? `Parsed & applied: ${applied.join(" · ")}`
-        : "No matching venue, event, sponsor amount, or volunteer drop detected in text.";
+      statusEl.textContent = applied.length ? `Parsed & applied: ${applied.join(" · ")}` : "No matching disruption detected.";
     }
 
-    function toggleCustomModal() {
-      document.getElementById("custom-json-box").classList.toggle("hidden");
-    }
+    function toggleCustomModal() { document.getElementById("custom-json-box").classList.toggle("hidden"); }
     function fillSampleJson() {
       document.getElementById("custom-json-input").value = JSON.stringify({
-        budget_total: state.budget_total,
-        venues: state.venues,
-        volunteers: state.volunteers,
+        budget_total: state.budget_total, mode: state.mode, venues: state.venues, volunteers: state.volunteers,
         events: state.events.map(({ slot, venue_id, volunteer_ids, ...rest }) => ({ ...rest, slot: null, venue_id: null, volunteer_ids: [] }))
       }, null, 2);
     }
@@ -779,17 +927,13 @@
       try {
         const data = JSON.parse(document.getElementById("custom-json-input").value);
         state = {
-          budget_total: data.budget_total || 500000,
-          venues: data.venues,
-          volunteers: data.volunteers,
-          events: data.events,
-          step: 0,
-          change_log: [],
-          baseline: null
+          budget_total: data.budget_total || 500000, mode: data.mode || state.mode,
+          venues: data.venues, volunteers: data.volunteers, events: data.events,
+          step: 0, change_log: [], disruption_history: [], baseline: null
         };
-        reoptimize("CUSTOM_LOAD", new Set());
-        const active = state.events.filter(e => e.status === "COMPLETED" || e.status === "SCHEDULED");
-        state.baseline = { active: active.length, attendance: active.reduce((s, e) => s + e.expected_attendance, 0) };
+        reoptimize(state, "CUSTOM_LOAD", new Set());
+        const active = state.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
+        state.baseline = { active: active.length, attendance: active.reduce((s, e) => s + e.retained_attendance, 0) };
         render();
         toggleCustomModal();
       } catch (err) {
@@ -798,13 +942,13 @@
     }
 
     function simulateTwoVenuesClose() {
-      resetFestival();
+      resetFestival(state.mode);
       triggerVenueClose("V01");
       triggerVenueClose("V02");
     }
 
     function simulateFullCrisis() {
-      resetFestival();
+      resetFestival(state.mode);
       triggerVenueClose("V01");
       triggerVenueClose("V02");
       triggerSpeakerCancel("E13");
@@ -821,20 +965,21 @@
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `crisis-manager-step-${state.step}.json`;
+      a.download = `crisis-manager-${state.mode}-step-${state.step}.json`;
       a.click();
     }
 
-    function resetFestival() {
-      state = buildDefaultFestival();
-      reoptimize("INITIAL_PLAN", new Set());
-      const active = state.events.filter(e => e.status === "COMPLETED" || e.status === "SCHEDULED");
-      state.baseline = { active: active.length, attendance: active.reduce((s, e) => s + e.expected_attendance, 0) };
+    function resetFestival(keepMode) {
+      const m = keepMode || (state ? state.mode : "strict_capped");
+      state = buildDefaultFestival(m);
+      reoptimize(state, "INITIAL_PLAN", new Set());
+      const active = state.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
+      state.baseline = { active: active.length, attendance: active.reduce((s, e) => s + e.retained_attendance, 0) };
       document.getElementById("nl-status").classList.add("hidden");
       render();
     }
 
-    resetFestival();
+    resetFestival("strict_capped");
   </script>
 </body>
 </html>

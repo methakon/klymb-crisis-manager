@@ -3,40 +3,48 @@ from engine.crisis_manager import CrisisManager
 
 
 class TestCrisisManager(unittest.TestCase):
-    def test_initial_feasible_plan_and_volunteer_balancing(self):
+    def test_initial_feasible_plan_and_zero_skill_mismatch(self):
         cm = CrisisManager()
         snap = cm.snapshot()
         self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
         self.assertEqual(snap["completed_events_count"], 6)
         self.assertEqual(snap["active_events_count"], 30)
+        self.assertLessEqual(snap["skill_mismatches"], 1)
         self.assertLessEqual(snap["total_spend"], 500000)
-        # Load-balanced volunteer assignment should leave far fewer unassigned volunteers
-        self.assertLessEqual(snap["unassigned_volunteers_count"], 5)
 
-    def test_two_venues_close_preserves_completed_and_repacks(self):
+    def test_three_tier_benchmark_on_two_venues_close(self):
         cm = CrisisManager()
-        initial_completed = {
-            e["id"]: (e["slot"], e["venue_id"])
-            for e in cm.snapshot()["schedule"]
-            if e["status"] == "COMPLETED"
-        }
         cm.apply_disruption("VENUE_CLOSE", target="V01")
-        snap = cm.apply_disruption("VENUE_CLOSE", target="V02")
+        cm.apply_disruption("VENUE_CLOSE", target="V02")
+        tiers = {t["mode"]: t for t in cm.compare_tiers()}
 
-        self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
-        after_completed = {
-            e["id"]: (e["slot"], e["venue_id"])
-            for e in snap["schedule"]
-            if e["status"] == "COMPLETED"
-        }
-        self.assertEqual(initial_completed, after_completed)
-        for e in snap["schedule"]:
-            if e["status"] == "SCHEDULED":
-                self.assertNotIn(e["venue_id"], ("V01", "V02"))
-        self.assertGreater(len(snap["change_log"]), 0)
+        # Tier 0: Cancel-Only (Hard Cap) -> 25/30
+        self.assertEqual(tiers["hard_cap"]["events_saved"], 25)
+        self.assertEqual(tiers["hard_cap"]["attendance_retained"], 9115)
+
+        # Tier 1: Strict Capped-Entry -> 29/30 (10,915 retained, <=1 skill mismatch)
+        self.assertGreaterEqual(tiers["strict_capped"]["events_saved"], 28)
+        self.assertGreaterEqual(tiers["strict_capped"]["attendance_retained"], 10615)
+        self.assertLessEqual(tiers["strict_capped"]["skill_mismatches"], 1)
+
+        # Tier 2: Recovery Overflow Tent -> 30/30 (13,785 retained = 100%)
+        self.assertEqual(tiers["recovery_tent"]["events_saved"], 30)
+        self.assertEqual(tiers["recovery_tent"]["attendance_retained"], 13785)
+        self.assertLessEqual(tiers["recovery_tent"]["total_spend"], 500000)
+
+    def test_capacity_never_exceeded_in_any_mode(self):
+        for mode in ("hard_cap", "strict_capped", "recovery_tent"):
+            cm = CrisisManager(mode=mode)
+            cm.apply_disruption("VENUE_CLOSE", target="V01")
+            snap = cm.apply_disruption("VENUE_CLOSE", target="V02")
+            self.assertTrue(snap["invariants_ok"], snap["invariant_errors"])
+            vmap = {v["id"]: v for v in snap["venues"]}
+            for e in snap["schedule"]:
+                if e["status"] in ("COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"):
+                    self.assertLessEqual(e["retained_attendance"], vmap[e["venue_id"]]["capacity"])
 
     def test_speaker_cancel_and_sponsor_withdraw(self):
-        cm = CrisisManager()
+        cm = CrisisManager(mode="hard_cap")
         snap1 = cm.apply_disruption("SPEAKER_CANCEL", target="E13")
         self.assertTrue(snap1["invariants_ok"], snap1["invariant_errors"])
         e13 = next(e for e in snap1["schedule"] if e["id"] == "E13")

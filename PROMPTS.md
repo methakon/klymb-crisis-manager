@@ -19,3 +19,6 @@
 
 ## 4. Optimization & UX Upgrade Prompt (Iteration 2)
 > "Add (1) a swap/displacement rescue pass to save large-capacity events when major venues close, (2) volunteer shift-load balancing across all 50 staff while protecting COMPLETED event assignments from VOLUNTEER_DROP, (3) a natural-language crisis parser (`Main Auditorium and V02 closed, sponsor cut 1.2L`), and (4) a 5×10 Timetable Matrix + Before/After retention banner + custom JSON loader."
+
+## 5. Three-Tier Recovery & Benchmark Prompt (Iteration 3)
+> "Model three explicit recovery tiers: `hard_cap` (cancel-only), `strict_capped` (default, no new venues, lossless swap + `SCHEDULED_REDUCED` capped-entry with `min_viable_fraction=0.35`), and `recovery_tent` (Emergency Overflow Marquee `V11` with `1,200` cap at `₹15,000/slot`). Track `skill_mismatches` explicitly, verify `retained_attendance <= venue.capacity` in all modes, and render a live 3-tier benchmark table side-by-side."

@@ -1,10 +1,12 @@
 """The Crisis Manager — Dynamic College Festival Scheduler & Disruption Repair Engine.
 
 Models a 5,000-attendee college festival across 10 venues, 30 events, 50 volunteers,
-and a ₹5,00,000 INR budget. Handles live disruptions (venue closures, speaker
-cancellations, sponsor withdrawals, volunteer drops, or natural-language crisis
-descriptions) while keeping COMPLETED events immutable and enforcing hard capacity,
-staffing, conflict, and budget invariants.
+and a ₹5,00,000 INR budget. Supports three transparent recovery tiers:
+  - hard_cap:       Plain cancellation when attendance > open venue capacity.
+  - strict_capped:  (Default) No new venues; allows capped-entry (SCHEDULED_REDUCED)
+                    above min_viable_fraction=0.35 + lossless slot/venue swaps.
+  - recovery_tent:  Enables Emergency Overflow Tent V11 (cap=1200, ₹15,000/slot)
+                    paid from remaining budget while keeping a safety reserve.
 """
 from __future__ import annotations
 
@@ -22,6 +24,10 @@ SLOTS = [
     "S5 (19:00-21:00)",
 ]
 
+TENT_VENUE_ID = "V11"
+DEFAULT_TENT_CAPACITY = 1200
+DEFAULT_TENT_COST = 15000
+
 
 @dataclass
 class Venue:
@@ -30,6 +36,7 @@ class Venue:
     capacity: int
     cost: int
     open: bool = True
+    is_overflow: bool = False
 
 
 @dataclass
@@ -50,10 +57,12 @@ class Event:
     required_volunteers: int
     required_skill: str
     preferred_slot: int
-    status: str = "UPCOMING"  # COMPLETED | SCHEDULED | UPCOMING | CANCELLED
+    status: str = "UPCOMING"  # COMPLETED | SCHEDULED | SCHEDULED_REDUCED | UPCOMING | CANCELLED
     slot: Optional[int] = None
     venue_id: Optional[str] = None
     volunteer_ids: List[str] = field(default_factory=list)
+    retained_attendance: int = 0
+    skill_mismatches: int = 0
 
 
 @dataclass
@@ -62,7 +71,7 @@ class ChangeLogEntry:
     disruption: str
     event_id: str
     event_title: str
-    action: str  # KEPT_FIXED | SCHEDULED | MOVED | CANCELLED
+    action: str  # MOVED | REDUCED | CANCELLED | RESCUED
     detail: str
     budget_delta: int = 0
     attendance_impact: int = 0
@@ -141,26 +150,40 @@ def build_default_festival() -> Dict[str, Any]:
 class CrisisManager:
     """Stateful constraint-satisfaction and disruption-repair festival planner."""
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
+    def __init__(
+        self,
+        config: Optional[Dict[str, Any]] = None,
+        mode: str = "strict_capped",
+        min_viable_fraction: float = 0.35,
+        tent_capacity: int = DEFAULT_TENT_CAPACITY,
+        tent_cost: int = DEFAULT_TENT_COST,
+        reserve_inr: int = 0,
+    ):
         cfg = deepcopy(config) if config else build_default_festival()
         self.festival_name: str = cfg["festival_name"]
         self.target_attendees: int = cfg["target_attendees"]
         self.budget_total: int = cfg["budget_total"]
+        self.mode: str = mode  # hard_cap | strict_capped | recovery_tent
+        self.min_viable_fraction: float = min_viable_fraction
+        self.tent_capacity: int = tent_capacity
+        self.tent_cost: int = tent_cost
+        self.reserve_inr: int = reserve_inr
         self.venues: Dict[str, Venue] = {v.id: v for v in cfg["venues"]}
         self.volunteers: Dict[str, Volunteer] = {v.id: v for v in cfg["volunteers"]}
         self.events: Dict[str, Event] = {e.id: e for e in cfg["events"]}
         self.step_count: int = 0
+        self.disruption_history: List[Tuple[str, str, int]] = []
         self.change_log: List[ChangeLogEntry] = []
         self._build_initial_plan()
         self.baseline = self._summary_metrics()
 
     def _summary_metrics(self) -> Dict[str, int]:
-        active = [e for e in self.events.values() if e.status in ("COMPLETED", "SCHEDULED")]
+        active = [e for e in self.events.values() if e.status in ("COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED")]
         spend = sum(self._event_total_cost(e, self.venues[e.venue_id]) for e in active if e.venue_id)
         assigned = {vid for e in active for vid in e.volunteer_ids}
         return {
             "active_events": len(active),
-            "attendance": sum(e.expected_attendance for e in active),
+            "attendance": sum(e.retained_attendance for e in active),
             "spend": spend,
             "budget_total": self.budget_total,
             "assigned_volunteers": len(assigned),
@@ -176,25 +199,47 @@ class CrisisManager:
         preferred_skill: str,
         busy_volunteers: Dict[int, Set[str]],
         volunteer_load: Dict[str, int],
-    ) -> Optional[List[str]]:
+        strict_skill: bool = False,
+    ) -> Optional[Tuple[List[str], int]]:
         busy = busy_volunteers.setdefault(slot, set())
         candidates = [
             v for v in self.volunteers.values()
             if slot in v.available_slots and v.id not in busy
+            and (not strict_skill or v.skill == preferred_skill)
         ]
-        # Skill match first, then fewest total shifts assigned so workload balances across all 50 volunteers
         candidates.sort(key=lambda v: (0 if v.skill == preferred_skill else 1, volunteer_load.get(v.id, 0), v.id))
         if len(candidates) < count:
             return None
-        return [v.id for v in candidates[:count]]
+        chosen = candidates[:count]
+        mismatches = sum(1 for v in chosen if v.skill != preferred_skill)
+        return [v.id for v in chosen], mismatches
+
+    def _ensure_tent_state(self) -> None:
+        if self.mode == "recovery_tent":
+            if TENT_VENUE_ID not in self.venues:
+                self.venues[TENT_VENUE_ID] = Venue(
+                    TENT_VENUE_ID,
+                    "Emergency Overflow Marquee",
+                    self.tent_capacity,
+                    self.tent_cost,
+                    open=True,
+                    is_overflow=True,
+                )
+            else:
+                self.venues[TENT_VENUE_ID].open = True
+                self.venues[TENT_VENUE_ID].capacity = self.tent_capacity
+                self.venues[TENT_VENUE_ID].cost = self.tent_cost
+        else:
+            if TENT_VENUE_ID in self.venues:
+                self.venues[TENT_VENUE_ID].open = False
 
     def _build_initial_plan(self) -> None:
         self._reoptimize(disruption_label="INITIAL_PLAN", cancelled_ids=set())
 
     def _reoptimize(self, disruption_label: str, cancelled_ids: Set[str]) -> None:
-        """Preserve COMPLETED events; re-allocate upcoming events with swap rescue."""
+        self._ensure_tent_state()
         previous_state = {
-            eid: (e.status, e.slot, e.venue_id, list(e.volunteer_ids))
+            eid: (e.status, e.slot, e.venue_id, e.retained_attendance)
             for eid, e in self.events.items()
         }
 
@@ -210,14 +255,18 @@ class CrisisManager:
                     ev.slot = ev.preferred_slot
                 if ev.venue_id is None:
                     fit = sorted(
-                        [v for v in self.venues.values() if v.capacity >= ev.expected_attendance and (ev.slot, v.id) not in used_slots],
+                        [v for v in self.venues.values() if not v.is_overflow and v.capacity >= ev.expected_attendance and (ev.slot, v.id) not in used_slots],
                         key=lambda v: (v.capacity, v.cost),
                     )
                     ev.venue_id = fit[0].id
+                ev.retained_attendance = min(ev.expected_attendance, self.venues[ev.venue_id].capacity)
                 used_slots[(ev.slot, ev.venue_id)] = ev.id
                 if not ev.volunteer_ids:
-                    vols = self._find_volunteers(ev.slot, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load)
-                    ev.volunteer_ids = vols or []
+                    found = self._find_volunteers(ev.slot, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load)
+                    if found:
+                        ev.volunteer_ids, ev.skill_mismatches = found
+                else:
+                    ev.skill_mismatches = sum(1 for vid in ev.volunteer_ids if self.volunteers[vid].skill != ev.required_skill)
                 busy_volunteers[ev.slot].update(ev.volunteer_ids)
                 for vid in ev.volunteer_ids:
                     volunteer_load[vid] = volunteer_load.get(vid, 0) + 1
@@ -233,127 +282,170 @@ class CrisisManager:
                 ev.slot = None
                 ev.venue_id = None
                 ev.volunteer_ids = []
+                ev.retained_attendance = 0
+                ev.skill_mismatches = 0
                 continue
             ev.status = "UPCOMING"
             ev.slot = None
             ev.venue_id = None
             ev.volunteer_ids = []
+            ev.retained_attendance = 0
+            ev.skill_mismatches = 0
             upcoming.append(ev)
 
-        upcoming.sort(
-            key=lambda e: (-e.priority, -(e.expected_attendance / max(1, e.cost)), e.id)
-        )
-
+        upcoming.sort(key=lambda e: (-e.priority, -(e.expected_attendance / max(1, e.cost)), e.id))
         spend = fixed_spend
+        spend_cap = max(0, self.budget_total - (self.reserve_inr if self.step_count > 0 else 0))
         open_venues = [v for v in self.venues.values() if v.open]
-        unplaced: List[Event] = []
+        allow_capped = self.mode in ("strict_capped", "recovery_tent")
 
-        def try_place(ev: Event) -> bool:
+        def assign_event(ev: Event, slot: int, venue: Venue, vols: List[str], mismatches: int) -> None:
             nonlocal spend
+            ret = min(ev.expected_attendance, venue.capacity)
+            ev.status = "SCHEDULED" if ret == ev.expected_attendance else "SCHEDULED_REDUCED"
+            ev.slot = slot
+            ev.venue_id = venue.id
+            ev.volunteer_ids = vols
+            ev.retained_attendance = ret
+            ev.skill_mismatches = mismatches
+            used_slots[(slot, venue.id)] = ev.id
+            busy_volunteers[slot].update(vols)
+            for vid in vols:
+                volunteer_load[vid] = volunteer_load.get(vid, 0) + 1
+            spend += self._event_total_cost(ev, venue)
+
+        def unassign_event(ev: Event) -> Tuple[int, Venue, List[str], int]:
+            nonlocal spend
+            s, vid, vols, mm = ev.slot, ev.venue_id, list(ev.volunteer_ids), ev.skill_mismatches
+            venue = self.venues[vid]
+            del used_slots[(s, vid)]
+            busy_volunteers[s].difference_update(vols)
+            for v in vols:
+                volunteer_load[v] -= 1
+            spend -= self._event_total_cost(ev, venue)
+            ev.status = "UPCOMING"
+            ev.slot = None
+            ev.venue_id = None
+            ev.volunteer_ids = []
+            ev.retained_attendance = 0
+            ev.skill_mismatches = 0
+            return s, venue, vols, mm
+
+        def try_place_full(
+            ev: Event,
+            require_zero_mismatch: bool = True,
+            forbidden: Optional[Tuple[int, str]] = None,
+        ) -> bool:
             slot_order = sorted(range(len(SLOTS)), key=lambda s: (abs(s - ev.preferred_slot), s))
             for s in slot_order:
-                vols = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load)
-                if vols is None:
+                found = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=require_zero_mismatch)
+                if not found:
                     continue
-                candidate_venues = sorted(
+                vols, mm = found
+                candidates = sorted(
                     [
                         v for v in open_venues
                         if v.capacity >= ev.expected_attendance
                         and (s, v.id) not in used_slots
-                        and spend + self._event_total_cost(ev, v) <= self.budget_total
+                        and (forbidden is None or (s, v.id) != forbidden)
+                        and spend + self._event_total_cost(ev, v) <= spend_cap
                     ],
-                    key=lambda v: (v.capacity - ev.expected_attendance, v.cost),
+                    key=lambda v: (1 if v.is_overflow else 0, v.capacity - ev.expected_attendance, v.cost),
                 )
-                if not candidate_venues:
-                    continue
-                chosen_venue = candidate_venues[0]
-                ev.status = "SCHEDULED"
-                ev.slot = s
-                ev.venue_id = chosen_venue.id
-                ev.volunteer_ids = vols
-                used_slots[(s, chosen_venue.id)] = ev.id
-                busy_volunteers[s].update(vols)
-                for vid in vols:
-                    volunteer_load[vid] = volunteer_load.get(vid, 0) + 1
-                spend += self._event_total_cost(ev, chosen_venue)
-                return True
+                if candidates:
+                    assign_event(ev, s, candidates[0], vols, mm)
+                    return True
             return False
 
+        # Pass A: Place full-capacity events (strict skill first, fallback second)
+        unplaced: List[Event] = []
         for ev in upcoming:
-            if not try_place(ev):
-                unplaced.append(ev)
+            if not try_place_full(ev, require_zero_mismatch=True):
+                if not try_place_full(ev, require_zero_mismatch=False):
+                    unplaced.append(ev)
 
-        # 3. Swap/Displacement rescue pass: relocate a scheduled occupant to a smaller free venue
-        # if doing so frees a large venue for an unplaced higher-attendance event
-        for ev in unplaced:
-            rescued = False
-            for s in sorted(range(len(SLOTS)), key=lambda x: (abs(x - ev.preferred_slot), x)):
-                big_venues = [
-                    v for v in open_venues
-                    if v.capacity >= ev.expected_attendance and (s, v.id) in used_slots
-                ]
-                for bv in sorted(big_venues, key=lambda v: (v.capacity, v.cost)):
-                    occ_id = used_slots[(s, bv.id)]
-                    occ = self.events[occ_id]
-                    if occ.status == "COMPLETED":
+        # Pass B (strict_capped / recovery_tent): Try lossless relocation of a smaller occupant
+        # to free a larger venue (e.g. moving E24 400 pax from V07 S4 -> V03 S3 so E25 fits V07 S4),
+        # then place remaining unplaced events in best viable venue (>= min_viable_fraction).
+        if allow_capped and unplaced:
+            still_unplaced: List[Event] = []
+            for ev in unplaced:
+                best_choice = None  # (score, slot, venue, vols, mm, relocate_occ_tuple)
+                for s in range(len(SLOTS)):
+                    found = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=True)
+                    if not found:
+                        found = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=False)
+                    if not found:
                         continue
-                    # Temporarily vacate occ and see if BOTH ev (in bv) and occ (elsewhere) fit
-                    old_s, old_v, old_vols = occ.slot, occ.venue_id, list(occ.volunteer_ids)
-                    del used_slots[(old_s, old_v)]
-                    busy_volunteers[old_s].difference_update(old_vols)
-                    for vid in old_vols:
-                        volunteer_load[vid] -= 1
-                    spend -= self._event_total_cost(occ, bv)
+                    vols, mm = found
 
-                    vols_ev = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load)
-                    if vols_ev is not None and spend + self._event_total_cost(ev, bv) <= self.budget_total:
-                        ev.status = "SCHEDULED"
-                        ev.slot = s
-                        ev.venue_id = bv.id
-                        ev.volunteer_ids = vols_ev
-                        used_slots[(s, bv.id)] = ev.id
-                        busy_volunteers[s].update(vols_ev)
-                        for vid in vols_ev:
-                            volunteer_load[vid] += 1
-                        spend += self._event_total_cost(ev, bv)
+                    # Option 1: Directly into a free venue meeting min_viable_fraction
+                    for v in open_venues:
+                        if (s, v.id) in used_slots:
+                            continue
+                        ret = min(ev.expected_attendance, v.capacity)
+                        if ret < self.min_viable_fraction * ev.expected_attendance:
+                            continue
+                        if spend + self._event_total_cost(ev, v) > spend_cap:
+                            continue
+                        score = (ret, -mm, -abs(s - ev.preferred_slot), -v.cost)
+                        if best_choice is None or score > best_choice[0]:
+                            best_choice = (score, s, v, vols, mm, None)
 
-                        if try_place(occ):
-                            rescued = True
-                            break
-                        # Rollback ev if occ couldn't be relocated
-                        del used_slots[(s, bv.id)]
-                        busy_volunteers[s].difference_update(vols_ev)
-                        for vid in vols_ev:
-                            volunteer_load[vid] -= 1
-                        spend -= self._event_total_cost(ev, bv)
-                        ev.status = "UPCOMING"
-                        ev.slot = None
-                        ev.venue_id = None
-                        ev.volunteer_ids = []
+                    # Option 2: Relocate a lower-priority occupant out of a larger venue at slot s
+                    for v in open_venues:
+                        if (s, v.id) not in used_slots:
+                            continue
+                        occ = self.events[used_slots[(s, v.id)]]
+                        if occ.status == "COMPLETED" or occ.priority >= ev.priority:
+                            continue
+                        ret = min(ev.expected_attendance, v.capacity)
+                        if ret < self.min_viable_fraction * ev.expected_attendance:
+                            continue
+                        # Check if occ can relocate cleanly into another free slot/venue
+                        old_s, old_v, old_vols, old_mm = unassign_event(occ)
+                        relocated = try_place_full(occ, require_zero_mismatch=True, forbidden=(s, v.id))
+                        if relocated:
+                            # Re-check volunteers & budget for ev in (s, v)
+                            found2 = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=True)
+                            if not found2:
+                                found2 = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=False)
+                            if found2 and spend + self._event_total_cost(ev, v) <= spend_cap:
+                                vols2, mm2 = found2
+                                score = (ret, -mm2, -abs(s - ev.preferred_slot), -v.cost)
+                                if best_choice is None or score > best_choice[0]:
+                                    best_choice = (score, s, v, vols2, mm2, (occ.id, occ.slot, occ.venue_id))
+                            unassign_event(occ)
+                        # Restore occ to original spot
+                        assign_event(occ, old_s, old_v, old_vols, old_mm)
 
-                    # Restore occ
-                    occ.status = "SCHEDULED"
-                    occ.slot = old_s
-                    occ.venue_id = old_v
-                    occ.volunteer_ids = old_vols
-                    used_slots[(old_s, old_v)] = occ.id
-                    busy_volunteers[old_s].update(old_vols)
-                    for vid in old_vols:
-                        volunteer_load[vid] += 1
-                    spend += self._event_total_cost(occ, bv)
-                if rescued:
-                    break
+                if best_choice is not None:
+                    _, s, v, vols, mm, reloc = best_choice
+                    if reloc is not None:
+                        occ = self.events[reloc[0]]
+                        unassign_event(occ)
+                        try_place_full(occ, require_zero_mismatch=True, forbidden=(s, v.id))
+                        found2 = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=True)
+                        if not found2:
+                            found2 = self._find_volunteers(s, ev.required_volunteers, ev.required_skill, busy_volunteers, volunteer_load, strict_skill=False)
+                        vols, mm = found2
+                    assign_event(ev, s, v, vols, mm)
+                else:
+                    still_unplaced.append(ev)
+            unplaced = still_unplaced
 
-            if not rescued:
-                ev.status = "CANCELLED"
-                ev.slot = None
-                ev.venue_id = None
-                ev.volunteer_ids = []
+        for ev in unplaced:
+            ev.status = "CANCELLED"
+            ev.slot = None
+            ev.venue_id = None
+            ev.volunteer_ids = []
+            ev.retained_attendance = 0
+            ev.skill_mismatches = 0
 
         if self.step_count > 0:
             for eid in sorted(self.events.keys()):
                 ev = self.events[eid]
-                old_status, old_slot, old_venue, _ = previous_state[eid]
+                old_status, old_slot, old_venue, old_ret = previous_state[eid]
                 if old_status == "COMPLETED":
                     continue
                 if old_status != ev.status or old_slot != ev.slot or old_venue != ev.venue_id:
@@ -361,16 +453,16 @@ class CrisisManager:
                     new_cost = (ev.cost + self.venues[ev.venue_id].cost) if ev.venue_id else 0
                     if ev.status == "CANCELLED" and old_status != "CANCELLED":
                         action = "CANCELLED"
-                        detail = f"Removed from {SLOTS[old_slot] if old_slot is not None else 'unassigned'} / {old_venue or '-'} due to {disruption_label}"
-                        att_delta = -ev.expected_attendance
-                    elif ev.status == "SCHEDULED" and old_status == "SCHEDULED":
+                        detail = f"Removed from {SLOTS[old_slot] if old_slot is not None else 'unassigned'} / {old_venue or '-'} ({disruption_label})"
+                    elif ev.status == "SCHEDULED_REDUCED":
+                        action = "REDUCED"
+                        detail = f"Capped at {ev.retained_attendance}/{ev.expected_attendance} in {SLOTS[ev.slot]} ({ev.venue_id})"
+                    elif ev.status == "SCHEDULED" and old_status in ("SCHEDULED", "SCHEDULED_REDUCED"):
                         action = "MOVED"
                         detail = f"{SLOTS[old_slot]} ({old_venue}) -> {SLOTS[ev.slot]} ({ev.venue_id})"
-                        att_delta = 0
                     else:
                         action = ev.status
-                        detail = f"Updated -> {SLOTS[ev.slot] if ev.slot is not None else '-'} ({ev.venue_id or '-'})"
-                        att_delta = ev.expected_attendance if ev.status == "SCHEDULED" else 0
+                        detail = f"Placed in {SLOTS[ev.slot]} ({ev.venue_id})"
                     self.change_log.append(
                         ChangeLogEntry(
                             step=self.step_count,
@@ -380,45 +472,39 @@ class CrisisManager:
                             action=action,
                             detail=detail,
                             budget_delta=new_cost - old_cost,
-                            attendance_impact=att_delta,
+                            attendance_impact=ev.retained_attendance - old_ret,
                         )
                     )
 
+    def set_mode(self, mode: str) -> Dict[str, Any]:
+        if mode not in ("hard_cap", "strict_capped", "recovery_tent"):
+            raise ValueError(f"Unsupported mode: {mode}")
+        self.mode = mode
+        self._reoptimize(disruption_label=f"MODE:{mode}", cancelled_ids=set())
+        return self.snapshot()
+
     def parse_natural_disruptions(self, text: str) -> List[Tuple[str, str, int]]:
-        """Parse plain-English crisis commands into structured disruption tuples."""
         ops: List[Tuple[str, str, int]] = []
         lower = text.lower()
-
-        # 1. Venue closures by ID or name
         for vid, v in self.venues.items():
+            if v.is_overflow:
+                continue
             if re.search(rf"\b{re.escape(vid.lower())}\b", lower) or v.name.lower() in lower:
                 if any(w in lower for w in ("close", "closed", "flood", "shut", "unavailable", "down")):
                     ops.append(("VENUE_CLOSE", vid, 0))
-
-        # 2. Event/Speaker cancellations by ID or title
         for eid, e in self.events.items():
             if re.search(rf"\b{re.escape(eid.lower())}\b", lower) or e.title.lower() in lower:
                 if any(w in lower for w in ("cancel", "drop", "sick", "unavailable", "pull")):
                     ops.append(("SPEAKER_CANCEL", eid, 0))
-
-        # 3. Sponsor withdrawal amounts (e.g. 1.2L, 1,20,000, 100000, 50k)
         for m in re.finditer(r"(?:sponsor|withdraw|cut|budget|pull\w*)\D{0,20}(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(lakh|lac|l|k)?", lower):
             raw_num = float(m.group(1).replace(",", ""))
             unit = m.group(2) or ""
-            if unit in ("lakh", "lac", "l"):
-                amt = int(raw_num * 100000)
-            elif unit == "k":
-                amt = int(raw_num * 1000)
-            else:
-                amt = int(raw_num)
+            amt = int(raw_num * 100000) if unit in ("lakh", "lac", "l") else (int(raw_num * 1000) if unit == "k" else int(raw_num))
             if amt > 0:
                 ops.append(("SPONSOR_WITHDRAW", "", amt))
-
-        # 4. Volunteer drops (e.g. "drop 8 volunteers")
         vm = re.search(r"(\d+)\s+volunteer", lower)
         if vm and any(w in lower for w in ("drop", "lost", "leave", "absent", "sick", "unavailable")):
             ops.append(("VOLUNTEER_DROP", "", int(vm.group(1))))
-
         return ops
 
     def apply_natural_disruption(self, text: str) -> Dict[str, Any]:
@@ -453,10 +539,7 @@ class CrisisManager:
         elif kind == "VOLUNTEER_DROP":
             drop_n = max(1, amount or 1)
             completed_vols = {
-                vid
-                for ev in self.events.values()
-                if ev.status == "COMPLETED"
-                for vid in ev.volunteer_ids
+                vid for ev in self.events.values() if ev.status == "COMPLETED" for vid in ev.volunteer_ids
             }
             droppable = [vid for vid in sorted(self.volunteers.keys(), reverse=True) if vid not in completed_vols]
             for vid in droppable[:drop_n]:
@@ -464,8 +547,35 @@ class CrisisManager:
         else:
             raise ValueError(f"Unsupported disruption kind: {kind}")
 
+        self.disruption_history.append((kind, target, amount))
         self._reoptimize(disruption_label=label, cancelled_ids=cancelled)
         return self.snapshot()
+
+    def compare_tiers(self) -> List[Dict[str, Any]]:
+        """Evaluate the current disruption sequence across all 3 tiers side-by-side."""
+        rows = []
+        labels = [
+            ("hard_cap", "Tier 0: Cancel-Only (Hard Cap)"),
+            ("strict_capped", "Tier 1: Strict Capped-Entry"),
+            ("recovery_tent", "Tier 2: Recovery Overflow Tent"),
+        ]
+        for m, title in labels:
+            sim = CrisisManager(mode=m, min_viable_fraction=self.min_viable_fraction, tent_capacity=self.tent_capacity, tent_cost=self.tent_cost, reserve_inr=self.reserve_inr)
+            for kind, target, amount in self.disruption_history:
+                sim.apply_disruption(kind, target=target, amount=amount)
+            s = sim.snapshot()
+            rows.append({
+                "mode": m,
+                "label": title,
+                "events_saved": s["active_events_count"],
+                "total_events": len(sim.events),
+                "attendance_retained": s["attendance_saved"],
+                "total_spend": s["total_spend"],
+                "remaining_funds": s["remaining_funds"],
+                "skill_mismatches": s["skill_mismatches"],
+                "unassigned_volunteers": s["unassigned_volunteers_count"],
+            })
+        return rows
 
     def verify_invariants(self) -> List[str]:
         errors: List[str] = []
@@ -474,15 +584,17 @@ class CrisisManager:
         total_spend = 0
 
         for ev in self.events.values():
-            if ev.status in ("COMPLETED", "SCHEDULED"):
+            if ev.status in ("COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"):
                 if ev.slot is None or ev.venue_id is None:
                     errors.append(f"{ev.id} missing slot or venue")
                     continue
                 venue = self.venues[ev.venue_id]
-                if ev.status == "SCHEDULED" and not venue.open:
+                if ev.status != "COMPLETED" and not venue.open:
                     errors.append(f"{ev.id} scheduled in closed venue {venue.id}")
-                if venue.capacity < ev.expected_attendance:
-                    errors.append(f"{ev.id} attendance {ev.expected_attendance} > {venue.id} capacity {venue.capacity}")
+                if ev.retained_attendance > venue.capacity:
+                    errors.append(f"{ev.id} retained {ev.retained_attendance} > {venue.id} capacity {venue.capacity}")
+                if ev.status == "SCHEDULED" and venue.capacity < ev.expected_attendance:
+                    errors.append(f"{ev.id} full attendance {ev.expected_attendance} > {venue.id} capacity {venue.capacity}")
                 if (ev.slot, ev.venue_id) in seen_room_slots:
                     errors.append(f"Double-booked venue {ev.venue_id} in slot {ev.slot}")
                 seen_room_slots.add((ev.slot, ev.venue_id))
@@ -506,16 +618,18 @@ class CrisisManager:
         return errors
 
     def snapshot(self) -> Dict[str, Any]:
-        active = [e for e in self.events.values() if e.status in ("COMPLETED", "SCHEDULED")]
+        active = [e for e in self.events.values() if e.status in ("COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED")]
         cancelled = [e for e in self.events.values() if e.status == "CANCELLED"]
         total_spend = sum(self._event_total_cost(e, self.venues[e.venue_id]) for e in active if e.venue_id)
         assigned_vols = {vid for e in active for vid in e.volunteer_ids}
         unassigned_vols = sorted(set(self.volunteers.keys()) - assigned_vols)
-        attendance_saved = sum(e.expected_attendance for e in active)
+        attendance_saved = sum(e.retained_attendance for e in active)
+        skill_mismatches = sum(e.skill_mismatches for e in active)
         invariants = self.verify_invariants()
 
         return {
             "festival_name": self.festival_name,
+            "mode": self.mode,
             "step": self.step_count,
             "budget_total": self.budget_total,
             "total_spend": total_spend,
@@ -523,8 +637,10 @@ class CrisisManager:
             "active_events_count": len(active),
             "completed_events_count": sum(1 for e in active if e.status == "COMPLETED"),
             "scheduled_events_count": sum(1 for e in active if e.status == "SCHEDULED"),
+            "reduced_events_count": sum(1 for e in active if e.status == "SCHEDULED_REDUCED"),
             "cancelled_events_count": len(cancelled),
             "attendance_saved": attendance_saved,
+            "skill_mismatches": skill_mismatches,
             "unassigned_volunteers_count": len(unassigned_vols),
             "unassigned_volunteers": unassigned_vols,
             "baseline": self.baseline,
