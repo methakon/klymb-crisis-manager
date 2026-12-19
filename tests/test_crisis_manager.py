@@ -204,6 +204,26 @@ class TestCrisisManager(unittest.TestCase):
         self.assertIn("maxTentSlots", html)
         self.assertIn("tent-curve-body", html)
 
+    def test_order_independence_v01_v02_at_default_floor(self):
+        def metrics(cm):
+            s = cm.snapshot()
+            return (s["active_events_count"], s["events_saved_50pct"], s["attendance_saved"], s["total_spend"], s["skill_mismatches"])
+
+        c1 = CrisisManager(mode="strict_capped")
+        c1.apply_disruption("VENUE_CLOSE", "V01")
+        c1.apply_disruption("VENUE_CLOSE", "V02")
+
+        c2 = CrisisManager(mode="strict_capped")
+        c2.apply_disruption("VENUE_CLOSE", "V02")
+        c2.apply_disruption("VENUE_CLOSE", "V01")
+
+        c3 = CrisisManager(mode="strict_capped")
+        c3.apply_natural_disruption("V01 and V02 closed")
+
+        self.assertEqual(metrics(c1), (30, 26, 11215, 404000, 1))
+        self.assertEqual(metrics(c1), metrics(c2))
+        self.assertEqual(metrics(c1), metrics(c3))
+
 
 if __name__ == "__main__":
     unittest.main()
