@@ -42,9 +42,17 @@ Generated via `python3 scripts/benchmark_all_disruptions.py`:
 | Volunteer Drop (15 Staff) | 30/30 | 30/30 | 13,785 | ₹433,500 | ₹31.45 | 88.8% | 2.31±0.67 | 0 | 1 | 5/24 |
 | Full Compound Crisis | 28/30 | 26/30 | 10,615 | ₹370,000 | ₹34.86 | 92.1% | 1.76±0.48 | 0 | 1 | 7/24 |
 
+## Floor Sensitivity (`Close V01 + V02`, Tier 1 `strict_capped`)
+Because `E08` (`300/850 = 35.3%`) and `E27` (`300/820 = 36.6%`) sit just above the **`0.35` default floor**, raising the floor changes which events survive `step 1` (`V01` close) and `step 2` (`V02` close):
+
+| Floor (`min_viable_fraction`) | Events Saved | ≥50% Retained | Attendance Retained | Spend | Notes |
+|---|---|---|---|---|---|
+| **`0.35` (Default)** | **`30 / 30`** | `26 / 30` | `11,215` | `₹4,04,000` | `E25` in `V07 S4`, `E13` in `V05 S2`, `E20` in `V05 S4`, `E08` in `V04 S1`, `E27` in `V04 S5` |
+| **`0.40`** | `28 / 30` | `26 / 30` | `10,615` | `₹3,57,000` | `E25` cancelled at `step 1` (`V01` close); `E13` takes `V07 S4` (`₹11k` cheaper than `E25`) |
+| **`0.50`** | `26 / 30` | `26 / 30` | `9,915` | `₹3,20,000` | Only `E13` reinstated (`800/900` = `88.9%` in `V07 S4`) |
+
 ## Limitations & Assumptions
 - **Refundable venue setup fees:** Cancelled events release 100% of their venue setup fee; non-refundable deposits would reduce remaining headroom.
-- **Overflow Tent (`V11`) & `₹25,000` Reserve:** `V11` is opt-in (`strict_capped` uses only the 10 original venues with `reserve_inr = 0`); the `₹25,000` safety reserve applies to Tier 2 (`recovery_tent`). At `₹20k/slot` (`4` tent slots + `E27` in `V04`) and `₹25k/slot` (`3` tent slots + `E27` in `V04` + `E08` in `V05`), total venue spend happens to equal `₹84,000` in both cases (`₹4,66,000` total spend, `13,415` vs `12,915` retained).
-- **Baseline `skill_mismatches = 1`:** `S1` (`COMPLETED`) requires `8 tech` volunteers (`E02: 3 + E03: 3 + E06: 2`) while only `7 tech` volunteers are available in `S1`, causing 1 structural mismatch on `E06` (`0` new mismatches added by Tier 0/1 disruptions).
-- **Floor sensitivity (`V01 + V02`):** `floor 0.35 → 30/30` (`11,215` pax), `floor 0.40 → 28/30` (`10,615` pax), `floor 0.50 → 26/30` (`9,915` pax).
-- **Heuristic vs. MILP/CP-SAT:** Solutions are deterministic best-found via priority-dominant packing + 1-swap relocation + partial-tent search, not a formal CP-SAT optimality proof.
+- **Overflow Tent (`V11`) & `₹25,000` Reserve:** `V11` is opt-in (`strict_capped` uses only the 10 original venues with `reserve_inr = 0`); the `₹25,000` safety reserve applies to Tier 2 (`recovery_tent`). At `₹20k/slot` (`4` tent slots = `₹80k` + `E27` in `V03` = `₹6k`) and `₹25k/slot` (`3` tent slots = `₹75k` + `E27` in `V03` = `₹6k` + `E08` in `V05` = `₹5k`), non-tent/tent venue additions total `₹86,000` in both cases (`₹3,80,000 + ₹86,000 = ₹4,66,000` total spend; `13,415` vs `12,915` retained).
+- **Data Limitation (`skill_mismatches = 1`):** The 6 `COMPLETED` `S1` events require `8 tech` volunteers (`E02: 3 + E03: 3 + E06: 2`) while only `7 tech` volunteers are available in `S1`, so no plan can reduce `skill_mismatches` below `1` (`0` new mismatches are added by Tier 0/1 disruptions).
+- **Heuristic vs. MILP/CP-SAT:** Solutions are deterministic **best found** via priority-dominant packing + 1-swap relocation + partial-tent search, not a proven CP-SAT optimum.
