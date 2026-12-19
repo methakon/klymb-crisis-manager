@@ -52,6 +52,27 @@ class TestCrisisManager(unittest.TestCase):
             for e in snap["schedule"]:
                 if e["status"] in ("COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"):
                     self.assertLessEqual(e["retained_attendance"], vmap[e["venue_id"]]["capacity"])
+                if e["status"] == "SCHEDULED_REDUCED":
+                    self.assertGreaterEqual(e["retained_attendance"], 0.35 * e["expected_attendance"])
+
+    def test_tier_monotonicity_across_tent_rents(self):
+        cm_base = CrisisManager(mode="strict_capped")
+        cm_base.apply_disruption("VENUE_CLOSE", target="V01")
+        cm_base.apply_disruption("VENUE_CLOSE", target="V02")
+        tiers = {t["mode"]: t for t in cm_base.compare_tiers()}
+        self.assertLessEqual(
+            (tiers["hard_cap"]["events_saved"], tiers["hard_cap"]["attendance_retained"]),
+            (tiers["strict_capped"]["events_saved"], tiers["strict_capped"]["attendance_retained"]),
+        )
+        self.assertLessEqual(
+            (tiers["strict_capped"]["events_saved"], tiers["strict_capped"]["attendance_retained"]),
+            (tiers["recovery_tent"]["events_saved"], tiers["recovery_tent"]["attendance_retained"]),
+        )
+        for row in cm_base.tent_tradeoff_curve():
+            self.assertGreaterEqual(
+                (row["events_saved"], row["attendance_retained"]),
+                (tiers["strict_capped"]["events_saved"], tiers["strict_capped"]["attendance_retained"]),
+            )
 
     def test_determinism_sha256_hash(self):
         def run_digest():
@@ -111,8 +132,13 @@ class TestCrisisManager(unittest.TestCase):
         curve = {r["tent_rent_per_slot"]: r for r in cm.tent_tradeoff_curve()}
         self.assertTrue(curve[15000]["fits_with_reserve"])
         self.assertTrue(curve[19000]["fits_with_reserve"])
-        self.assertFalse(curve[20000]["fits_with_reserve"])
         self.assertEqual(curve[19000]["remaining_funds"], 25000)
+        # Partial-tent fallback keeps 30/30 saved even at 20k and 25k rent while honoring >=25k reserve
+        self.assertEqual(curve[20000]["events_saved"], 30)
+        self.assertEqual(curve[20000]["attendance_retained"], 13415)
+        self.assertGreaterEqual(curve[20000]["remaining_funds"], 25000)
+        self.assertEqual(curve[25000]["events_saved"], 30)
+        self.assertEqual(curve[25000]["attendance_retained"], 12915)
 
     def test_natural_language_crisis_parser(self):
         cm = CrisisManager()

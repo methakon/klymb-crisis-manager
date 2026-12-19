@@ -478,8 +478,46 @@
       }
     }
 
-    function reoptimize(st, label, cancelledSet) {
+    function reoptimize(st, label, cancelledSet, reserveInr = 0) {
+      if (st.mode !== "recovery_tent") {
+        reoptimizeOnce(st, label, cancelledSet, 0, reserveInr);
+        return;
+      }
+      const snap0 = {
+        venues: JSON.parse(JSON.stringify(st.venues)),
+        volunteers: JSON.parse(JSON.stringify(st.volunteers)),
+        events: JSON.parse(JSON.stringify(st.events)),
+        change_log: JSON.parse(JSON.stringify(st.change_log)),
+      };
+      let bestScore = null, bestSnap = null;
+      for (const capSlots of [5, 4, 3, 2, 1, 0]) {
+        st.venues = JSON.parse(JSON.stringify(snap0.venues));
+        st.volunteers = JSON.parse(JSON.stringify(snap0.volunteers));
+        st.events = JSON.parse(JSON.stringify(snap0.events));
+        st.change_log = JSON.parse(JSON.stringify(snap0.change_log));
+        reoptimizeOnce(st, label, cancelledSet, capSlots, reserveInr);
+        const act = st.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));
+        const sc = [act.length, act.reduce((s, e) => s + e.retained_attendance, 0)];
+        if (!bestScore || sc[0] > bestScore[0] || (sc[0] === bestScore[0] && sc[1] > bestScore[1])) {
+          bestScore = sc;
+          bestSnap = {
+            venues: JSON.parse(JSON.stringify(st.venues)),
+            volunteers: JSON.parse(JSON.stringify(st.volunteers)),
+            events: JSON.parse(JSON.stringify(st.events)),
+            change_log: JSON.parse(JSON.stringify(st.change_log)),
+          };
+        }
+      }
+      st.venues = bestSnap.venues; st.volunteers = bestSnap.volunteers;
+      st.events = bestSnap.events; st.change_log = bestSnap.change_log;
+    }
+
+    function reoptimizeOnce(st, label, cancelledSet, maxTentSlots = 5, reserveInr = 0) {
       ensureTent(st);
+      if (st.mode === "recovery_tent" && maxTentSlots === 0) {
+        const t = st.venues.find(v => v.id === "V11");
+        if (t) t.open = false;
+      }
       const prev = {};
       st.events.forEach(e => { prev[e.id] = { status: e.status, slot: e.slot, venue_id: e.venue_id, ret: e.retained_attendance }; });
 
@@ -529,6 +567,9 @@
       upcoming.sort((a, b) => (b.priority - a.priority) || (b.expected_attendance - a.expected_attendance) || ((b.expected_attendance / Math.max(1, b.cost)) - (a.expected_attendance / Math.max(1, a.cost))) || a.id.localeCompare(b.id));
       const openVenues = st.venues.filter(v => v.open);
       const allowCapped = st.mode === "strict_capped" || st.mode === "recovery_tent";
+      const spendCap = Math.max(0, st.budget_total - (st.step > 0 ? reserveInr : 0));
+      const tentUsed = () => Object.keys(usedSlots).filter(k => k.endsWith("|V11")).length;
+      const venueAllowed = (v) => !v.is_overflow || tentUsed() < maxTentSlots;
 
       function assignEv(ev, s, v, vols, mm) {
         const ret = Math.min(ev.expected_attendance, v.capacity);
@@ -556,7 +597,7 @@
           const f = findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, strictSkill);
           if (!f) continue;
           const cands = openVenues
-            .filter(v => v.capacity >= ev.expected_attendance && !usedSlots[`${s}|${v.id}`] && (!forbidden || forbidden !== `${s}|${v.id}`) && spend + ev.cost + v.cost <= st.budget_total)
+            .filter(v => venueAllowed(v) && v.capacity >= ev.expected_attendance && !usedSlots[`${s}|${v.id}`] && (!forbidden || forbidden !== `${s}|${v.id}`) && spend + ev.cost + v.cost <= spendCap)
             .sort((a,b) => ((a.is_overflow ? 1 : 0) - (b.is_overflow ? 1 : 0)) || ((a.capacity - ev.expected_attendance) - (b.capacity - ev.expected_attendance)) || (a.cost - b.cost));
           if (cands.length) {
             assignEv(ev, s, cands[0], f.ids, f.mm);
@@ -588,7 +629,7 @@
               const ret = Math.min(ev.expected_attendance, v.capacity);
               if (ret < MIN_VIABLE_FRAC * ev.expected_attendance) continue;
               if (!usedSlots[`${s}|${v.id}`]) {
-                if (spend + ev.cost + v.cost <= st.budget_total) {
+                if (venueAllowed(v) && spend + ev.cost + v.cost <= spendCap) {
                   const sc = [ret, -f.mm, -Math.abs(s - ev.preferred_slot), -v.cost];
                   if (better(sc, best?.sc)) best = { sc, s, v, vols: f.ids, mm: f.mm, reloc: null };
                 }
@@ -599,7 +640,7 @@
                 if (tryPlaceFull(occ, true, `${s}|${v.id}`)) {
                   const f2 = findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, true)
                           || findVolunteers(st, s, ev.required_volunteers, ev.required_skill, busyVols, volLoad, false);
-                  if (f2 && spend + ev.cost + v.cost <= st.budget_total) {
+                  if (f2 && spend + ev.cost + v.cost <= spendCap) {
                     const sc = [ret, -f2.mm, -Math.abs(s - ev.preferred_slot), -v.cost];
                     if (better(sc, best?.sc)) best = { sc, s, v, vols: f2.ids, mm: f2.mm, reloc: occ.id };
                   }
@@ -659,7 +700,7 @@
       }
     }
 
-    function applyOpOnState(st, kind, target, amount) {
+    function applyOpOnState(st, kind, target, amount, reserveInr = 0) {
       st.step += 1;
       const cancelled = new Set();
       if (kind === "VENUE_CLOSE") {
@@ -675,7 +716,7 @@
         st.volunteers = st.volunteers.filter(v => !dropSet.has(v.id));
       }
       st.disruption_history.push([kind, target, amount]);
-      reoptimize(st, `${kind}:${target || amount}`, cancelled);
+      reoptimize(st, `${kind}:${target || amount}`, cancelled, reserveInr);
     }
 
     function verifyInvariants(st) {
@@ -735,9 +776,7 @@
         if (tent) tent.cost = rent;
         reoptimize(sim, "INITIAL_PLAN", new Set());
         state.disruption_history.forEach(([k, t, a]) => {
-          sim.budget_total = Math.max(0, sim.budget_total - (k === "SPONSOR_WITHDRAW" ? a : 0));
-          if (k !== "SPONSOR_WITHDRAW") applyOpOnState(sim, k, t, a);
-          else { sim.step += 1; sim.disruption_history.push([k, t, a]); reoptimize(sim, `${k}:${a}`, new Set()); }
+          applyOpOnState(sim, k, t, a, reserve);
         });
         const vById = Object.fromEntries(sim.venues.map(v => [v.id, v]));
         const act = sim.events.filter(e => ["COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED"].includes(e.status));

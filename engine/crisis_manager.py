@@ -237,7 +237,36 @@ class CrisisManager:
         self._reoptimize(disruption_label="INITIAL_PLAN", cancelled_ids=set())
 
     def _reoptimize(self, disruption_label: str, cancelled_ids: Set[str]) -> None:
+        if self.mode != "recovery_tent":
+            self._reoptimize_once(disruption_label, cancelled_ids, max_tent_slots=0)
+            return
+
+        # Partial-tent & strict monotonicity search: try max_tent_slots = 5..0
+        # and pick the plan maximizing (events_saved, attendance_retained) so Tier 2
+        # is never worse than Tier 1 (strict_capped) at any tent rent.
+        saved_log_len = len(self.change_log)
+        best_score = None
+        best_state = None
+        snapshot_before = (
+            deepcopy(self.venues),
+            deepcopy(self.volunteers),
+            deepcopy(self.events),
+        )
+        for cap_slots in (5, 4, 3, 2, 1, 0):
+            self.venues, self.volunteers, self.events = deepcopy(snapshot_before)
+            self.change_log = self.change_log[:saved_log_len]
+            self._reoptimize_once(disruption_label, cancelled_ids, max_tent_slots=cap_slots)
+            act = [e for e in self.events.values() if e.status in ("COMPLETED", "SCHEDULED", "SCHEDULED_REDUCED")]
+            sc = (len(act), sum(e.retained_attendance for e in act))
+            if best_score is None or sc > best_score:
+                best_score = sc
+                best_state = (deepcopy(self.venues), deepcopy(self.volunteers), deepcopy(self.events), deepcopy(self.change_log))
+        self.venues, self.volunteers, self.events, self.change_log = best_state
+
+    def _reoptimize_once(self, disruption_label: str, cancelled_ids: Set[str], max_tent_slots: int = 5) -> None:
         self._ensure_tent_state()
+        if self.mode == "recovery_tent" and TENT_VENUE_ID in self.venues and max_tent_slots == 0:
+            self.venues[TENT_VENUE_ID].open = False
         previous_state = {
             eid: (e.status, e.slot, e.venue_id, e.retained_attendance)
             for eid, e in self.events.items()
@@ -314,6 +343,12 @@ class CrisisManager:
                 volunteer_load[vid] = volunteer_load.get(vid, 0) + 1
             spend += self._event_total_cost(ev, venue)
 
+        def tent_slots_used() -> int:
+            return sum(1 for (_, vid) in used_slots if vid == TENT_VENUE_ID)
+
+        def venue_allowed(v: Venue) -> bool:
+            return (not v.is_overflow) or (tent_slots_used() < max_tent_slots)
+
         def unassign_event(ev: Event) -> Tuple[int, Venue, List[str], int]:
             nonlocal spend
             s, vid, vols, mm = ev.slot, ev.venue_id, list(ev.volunteer_ids), ev.skill_mismatches
@@ -345,7 +380,8 @@ class CrisisManager:
                 candidates = sorted(
                     [
                         v for v in open_venues
-                        if v.capacity >= ev.expected_attendance
+                        if venue_allowed(v)
+                        and v.capacity >= ev.expected_attendance
                         and (s, v.id) not in used_slots
                         and (forbidden is None or (s, v.id) != forbidden)
                         and spend + self._event_total_cost(ev, v) <= spend_cap
@@ -381,7 +417,7 @@ class CrisisManager:
 
                     # Option 1: Directly into a free venue meeting min_viable_fraction
                     for v in open_venues:
-                        if (s, v.id) in used_slots:
+                        if not venue_allowed(v) or (s, v.id) in used_slots:
                             continue
                         ret = min(ev.expected_attendance, v.capacity)
                         if ret < self.min_viable_fraction * ev.expected_attendance:
